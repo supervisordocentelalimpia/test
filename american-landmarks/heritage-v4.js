@@ -34,7 +34,7 @@ const POS=[[ -6,0,90],[0,-6,0],[6,0,-90]], plaza=[0,3.7], keypad=[-3.15,7.22], e
 function spot(i,x,z){const a=POS[i],r=a[2]*Math.PI/180;return [a[0]+x*Math.cos(r)+z*Math.sin(r),a[1]-x*Math.sin(r)+z*Math.cos(r)]}
 function localSpot(i,pos){const a=POS[i],r=-a[2]*Math.PI/180,x=pos.x-a[0],z=pos.z-a[1];return [x*Math.cos(r)+z*Math.sin(r),-x*Math.sin(r)+z*Math.cos(r)]}
 function galleryIndex(pos){return POS.findIndex((a,i)=>{const [x,z]=localSpot(i,pos);return z< -1.1&&z> -11.0&&Math.abs(x)<5.0})}
-const NEAR=2.8;
+const NEAR=2.35;
 function el(tag,a={},par=world){const e=document.createElement(tag);Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));par.appendChild(e);return e}
 function group(x,y,z,par=world,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot},par)}
 function box(x,y,z,w,h,d,color,par=world,rot="0 0 0"){return el("a-box",{position:p(x,y,z),width:w,height:h,depth:d,color,rotation:rot,material:"roughness:0.88;metalness:0"},par)}
@@ -334,7 +334,7 @@ const audioBoard=label(0,-.24,.027,4.9,.34,"Tap TEST SOUND to activate narration
 button(0,-1.04,.06,1.35,.35,"WAVE",()=>{waveUntil=Date.now()+2500;info("You waved to your team.");if(roomNet)roomNet.broadcast()},team,R,16);
 button(1.5,-1.04,.06,1.5,.35,"RECONNECT",()=>roomNet&&roomNet.retry(),team,N,16);
 // Gallery portals are placed at their cardinal entrances.
-pad(0,5.8,"LOBBY");pad(0,7.25,"ARCHIVE",R);pad(-3.15,7.22,"KEYPAD",R);
+pad(0,0,"PLAZA",N);pad(-4.7,0,"WEST",B);pad(0,-4.7,"NORTH",B);pad(4.7,0,"EAST",R);pad(0,5.8,"SOUTH");pad(0,7.25,"ARCHIVE",R);pad(-3.15,7.22,"KEYPAD",R);
 nav(0,1.05,7.9,world,true);
 // Flags and star details: original geometric artwork, not official seals.
 function star(x,y,z,size,color,par){
@@ -433,7 +433,7 @@ function room(d,i){
  const award=label(0,1.37,.025,4.15,.40,"CHALLENGE "+(i+1),challenge,d.theme,W,28);
  const feedback=label(0,-1.34,.03,4.10,.40,"",challenge,NAVY,W,40);
  const close=button(1.64,-1.00,.05,.82,.30,"BACK",()=>closeChallenge(i),challenge,N,13);
- badgePanels.push({award,feedback,instruction,start,detail,challenge,kiosk,listen,close});
+ badgePanels.push({award,feedback,instruction,start,detail,challenge,kiosk,listen,close,back});
  nearControls.push({d,i,instruction,start});
  // A large collectible-number display remains available when the challenge closes.
  const reward=group(3.45,1.76,-6.65,g);
@@ -448,7 +448,7 @@ function room(d,i){
  visible(challenge,false);
  pad(...spot(i,-2.4,-6.75),"MODEL",B);pad(...spot(i,2.9,-7.1),"PHOTO",B);pad(...spot(i,0,-1.95),"ENTRANCE",R);
  // Navigation strip faces the gallery entrance; teleport buttons supplement floor markers.
- nav(0,3.02,-5.92,g);
+ // No menu floating above the challenge; travel via world markers or the wrist.
 }
 data.forEach(room);
 function openChallenge(i){
@@ -497,8 +497,10 @@ function acceptPuzzle(n,d){if(!validPuzzle(d))return;
   ghost.getObject3D("mesh").material.map=textures[h.piece];ghost.object3D.position.set(h.x,h.y,.205);
  }else{const g=remoteHeld.get(n);if(g){g.remove();remoteHeld.delete(n)}}
 }
-function swapTiles(a,b){if(mask&1||a===b)return;[order[a],order[b]]=[order[b],order[a]];selected=-1;renderTiles();revisePuzzle();sfx("tap");
+function swapTiles(a,b){if(mask&1||a===b)return;const before=order.filter((x,j)=>x===j).length;
+ [order[a],order[b]]=[order[b],order[a]];selected=-1;renderTiles();revisePuzzle();
  const matched=order.filter((x,j)=>x===j).length;
+ if(matched>before){sfx("good");bothBuzz(.25,65);for(const i of [a,b])if(order[i]===i){tiles[i].bg.setAttribute("color",G);setTimeout(()=>{if(!grabState&&order[i]===i)renderTiles()},450)}}else sfx("tap");
  if(matched===6)complete(0);else textPanel(badgePanels[0].feedback,matched+" / 6 pieces in place.")}
 function chooseTile(i){if(mask&1)return;if(selected===i){selected=-1;renderTiles();return}if(selected<0){selected=i;renderTiles();textPanel(badgePanels[0].feedback,"Piece selected. Choose a second piece.");return}const first=selected;selected=-1;swapTiles(first,i)}
 button(1.62,.53,.05,.88,.37,"RESET",()=>{if(mask&1)return;if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();revisePuzzle();textPanel(badgePanels[0].feedback,"Hold. Drag. Release.")},pg,N,12);
@@ -609,7 +611,7 @@ function directionTo(x,z,cam){
 function guidePlan(){
  const pos=worldPos(head),loc=locationName(pos),pending=data.map((d,i)=>i).filter(i=>!(mask&(1<<i)));
  const cur=galleryIndex(pos);
- if(escaped)return {loc,step:"MISSION COMPLETE",detail:pos.z>10.25?"Look toward the trophy.":"Your team earned the trophy.",action:pos.z>10.25?"TROPHY":"RETURN",target:pos.z>10.25?[0,12.25]:null,run:()=>travel(0,12.25)};
+ if(escaped)return {loc,step:"MISSION COMPLETE",detail:pos.z>10.25?"Look toward the trophy.":"Your team earned the trophy.",action:pos.z>10.25?"TROPHY":"TROPHY ROOM",target:pos.z>10.25?[0,12.25]:null,run:()=>travel(0,12.25)};
  if(unlocked){
   if(at(0,7.25,2.8))return {loc,step:"ENTER THE ARCHIVE",detail:directionTo(0,9.10,pos)+" | Green door marker",action:"ESCAPE",target:exitSpot,run:()=>{travel(...exitSpot);celebrate()}};
   return {loc,step:"ARCHIVE UNLOCKED",detail:"Travel to the open archive.",action:"GO TO EXIT",target:[0,7.25],run:()=>travel(0,7.25)};
@@ -722,7 +724,7 @@ function xrSession(){return scene.renderer?.xr?.getSession?.()||null}
 function hasController(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand)}
 function wristUpdate(cam){
  const pos=worldPos(left),dist=cam.distanceTo(pos),forward=new T.Vector3(0,0,-1).applyQuaternion(head.object3D.getWorldQuaternion(new T.Quaternion()));
- const delta=pos.clone().sub(cam),raised=pos.y>=cam.y-.62&&pos.y<cam.y+.28&&dist>.22&&dist<1.06&&delta.dot(forward)>.04;
+ const delta=pos.clone().sub(cam),raised=pos.y>=cam.y-.48&&pos.y<cam.y+.30&&dist>.22&&dist<1.02&&delta.dot(forward)>.10;
  const should=!!xrSession()&&hasController("left")&&(raised||wristForcedUntil>Date.now());
  if(guideRoot.object3D.visible!==should)visible(guideRoot,should);
  if(should){guideRoot.object3D.position.copy(pos);guideRoot.object3D.position.y+=.10;guideRoot.object3D.lookAt(cam)}
@@ -801,7 +803,7 @@ function tick(time,dt){
  }
  if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
   routeUpdate(time,cam);updateListener();
-  for(const item of nearControls){const near=nearExhibit(item.i);if(item.wasNear!==near){item.wasNear=near;textPanel(item.instruction,near?"START CHALLENGE":"Follow the gold path.")}const active=near&&badgePanels[item.i].kiosk.object3D.visible;if(item.start.object3D.visible!==active)visible(item.start,active);if(!near&&badgePanels[item.i].challenge.object3D.visible)closeChallenge(item.i)}
+  for(const item of nearControls){const near=nearExhibit(item.i);if(item.wasNear!==near){item.wasNear=near;textPanel(item.instruction,near?"START CHALLENGE":"Follow the gold path.")}const active=near&&badgePanels[item.i].kiosk.object3D.visible;if(item.start.object3D.visible!==active)visible(item.start,active);const bp=badgePanels[item.i];for(const control of [bp.detail,bp.listen,bp.back])if(control.object3D.visible!==near)visible(control,near);if(!near&&bp.challenge.object3D.visible)closeChallenge(item.i)}
   if(unlocked&&cam.z>10.3&&Math.abs(cam.x)<4.5)celebrate();
   refreshGuide();
  }
@@ -809,7 +811,7 @@ function tick(time,dt){
 AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
- if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Visit Gallery 1 or press A / Next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
+ if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
  if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,receive,remove,status:networkStatus});
  else networkStatus("Solo mode",1,0,"offline");
 }
@@ -849,7 +851,7 @@ if(scene.hasLoaded)readyForXR();else scene.addEventListener("loaded",readyForXR,
 $("vr2").onclick=enterImmersive;
 window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[plaza,spot(0,0,-4.05),spot(1,0,-4.05),spot(2,0,-4.05),keypad];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="n")nextObjective();if(e.key.toLowerCase()==="h")playVoice(lastCue);if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
 badgePanels.forEach(b=>visible(b.challenge,false));
-nearControls.forEach(b=>visible(b.start,false));
+nearControls.forEach(b=>{visible(b.start,false);const p=badgePanels[b.i];visible(p.detail,false);visible(p.listen,false);visible(p.back,false)});
 progress();
 networkStatus("Ready to join",1,0,"");
 refreshGuide(true);
