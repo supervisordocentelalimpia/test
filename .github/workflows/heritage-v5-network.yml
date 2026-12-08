@@ -1,0 +1,23 @@
+name: Heritage Quest V5 live voice acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/heritage-v5-network.yml'
+      - 'american-landmarks/room-v5.js'
+      - 'american-landmarks/qa-network-v5.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright-core@1.51.1
+      - name: Six clients with opt-in audio
+        run: |
+          python3 -m http.server 8091 --bind 127.0.0.1 >/tmp/heritage-v5-net.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          node american-landmarks/qa-network-v5.cjs
