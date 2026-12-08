@@ -503,7 +503,7 @@ data.forEach(room);
 function openChallenge(i){
  if(!nearExhibit(i)){info("Move to the CHALLENGE marker.");return}
  guideSignature="";
- const b=badgePanels[i];visible(b.kiosk,false);visible(b.challenge,true);if(!(mask&(1<<i))&&!challengeClock[i])challengeClock[i]=performance.now();
+ const b=badgePanels[i];visible(b.kiosk,false);visible(b.challenge,true);if(!(mask&(1<<i))&&!challengeClock[i]){challengeClock[i]=performance.now();telemetry("challenge_start",{gallery:data[i].short})}
  if(mask&(1<<i))textPanel(b.feedback,"Team collected digit "+data[i].number+" | Dedicated "+data[i].year);
  else textPanel(b.feedback,i===0?"Hold a tile. Drag. Release to swap.":i===1?"Identify the president.":"Listen. Identify the speech.");
  info(i===0?"Hold, drag and release. Match six pieces.":i===1?"Identify the president, then restore three seals.":"Play or read the clue. Rebuild the speech title.");
@@ -554,7 +554,8 @@ function swapTiles(a,b){if(mask&1||a===b)return;const before=order.filter((x,j)=
 function chooseTile(i){if(mask&1)return;if(selected===i){selected=-1;renderTiles();return}if(selected<0){selected=i;renderTiles();textPanel(badgePanels[0].feedback,"Piece selected. Choose a second piece.");return}const first=selected;selected=-1;swapTiles(first,i)}
 button(1.62,.53,.05,.88,.37,"RESET",()=>{if(mask&1)return;if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();revisePuzzle();textPanel(badgePanels[0].feedback,"Hold. Drag. Release.")},pg,N,12);
 const grabGhost=imagePlane(0,0,.26,.67,.67,textures[0],pg);visible(grabGhost,false);
-function getHit(controller){const rc=controller.components?.raycaster;if(!rc)return null;for(const e of (rc.intersectedEls||[])){if(e.classList?.contains("hit"))return e}return null}
+function getHit(controller){const rc=controller.components?.raycaster;if(!rc)return null;for(const e of (rc.intersectedEls||[])){if(e.classList?.contains("hit")&&isVisibleHit(e))return e}return null}
+function isVisibleHit(e){for(let o=e.object3D;o;o=o.parent)if(!o.visible)return false;return true}
 function grabTile(controller,i){if(grabState||mask&1||!nearExhibit(0)||!pg.object3D.visible)return false;const t=tiles[i];if(!t)return false;grabState={controller,from:i,x:t.x,y:t.y,clock:revision.clock,author:revision.author};selected=-1;grabGhost.getObject3D("mesh").material.map=textures[order[i]];grabGhost.object3D.position.set(t.x,t.y,.26);visible(grabGhost,true);renderTiles();buzz(controller,.26,65);textPanel(badgePanels[0].feedback,"Move the piece. Release over a slot.");return true}
 function dragTile(){if(!grabState)return;const ctrl=grabState.controller,rc=ctrl.components?.raycaster?.raycaster?.ray;const q=ctrl.object3D.getWorldQuaternion(new T.Quaternion()),o=worldPos(ctrl),dir=rc?.direction?.clone()||new T.Vector3(0,0,-1).applyQuaternion(q);const local=pg.object3D.worldToLocal(o.clone()),local2=pg.object3D.worldToLocal(o.clone().add(dir)),d=local2.sub(local);
  if(Math.abs(d.z)<.001)return;const t=(.26-local.z)/d.z;if(t<=0||t>18)return;const x=Math.max(-.12,Math.min(1.29,local.x+d.x*t)),y=Math.max(-1.13,Math.min(.85,local.y+d.y*t));grabState.x=x;grabState.y=y;grabGhost.object3D.position.set(x,y,.26)}
@@ -627,7 +628,7 @@ function key(v){
   if(code.length!==3){textPanel(keyNote,"Enter three digits.");return}
   // Order by year: Washington 1885 (4), Liberty 1886 (7), Lincoln 1922 (9).
   if(code!=="479"){code="";drawCode();textPanel(keyNote,"TRY AGAIN: oldest to newest.");info("Incorrect code. Compare the dedication years.");sfx("bad");return}
-  mergeMask(mask|8);if(roomNet)roomNet.broadcast();return;
+  mergeMask(mask|8);telemetry("archive_unlock");if(roomNet)roomNet.broadcast();return;
  }
  if(code.length<3){code+=v;drawCode()}
 }
@@ -661,7 +662,7 @@ const stars=group(0,0,13.5,vault);
 for(let i=0;i<12;i++){const a=i*Math.PI/6;const st=star(Math.cos(a)*1.45,1.8+(i%3)*.28,Math.sin(a)*.80,.115,i%2?G:W,stars);st.setAttribute("animation",{property:"position",dir:"alternate",loop:true,to:p(Math.cos(a)*1.45,2.15+(i%3)*.28,Math.sin(a)*.80),dur:950+i*53,easing:"easeInOutSine"})}
 visible(stars,false);
 const returnStand=group(0,1.05,15.11,vault,"0 180 0");button(0,0,0,2.4,.40,"RETURN TO LOBBY",()=>travel(...plaza),returnStand,R,24);
-function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;visible(stars,true);visible(trophyTarget,true);visible(holdSign,true);bothBuzz(.65,240);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if(voiceOn)playVoice("complete")}}
+function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;telemetry("escape");visible(stars,true);visible(trophyTarget,!trophyState);visible(holdSign,true);bothBuzz(.65,240);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if(voiceOn)playVoice("complete")}}
 function progress(){for(let i=0;i<3;i++){
  const b=badgePanels[i],solved=!!(mask&(1<<i));
  set(digitBoards[i].digit,solved?String(data[i].number):"?");textPanel(digitBoards[i].rewardState,solved?"COLLECTED":"LOCKED");digitBoards[i].rewardState.children[0].setAttribute("material","color",solved?GREEN:R);
@@ -677,7 +678,7 @@ function progress(){for(let i=0;i<3;i++){
  textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"OPEN");visible(exitPad,true);visible(escapeGate,true);visible(entryFront,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win");if(narrators[narrator]?.kind!=="legacy")playVoice("unlocked")}
 }
 function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if((mask&1)&&!(before&1)){if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,0,1,2,3,4,5);renderTiles()}if(mask!==before)progress()}
-function complete(i){const bit=1<<i,was=!!(mask&bit);if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}mergeMask(mask|bit);if(!was){sfx("good");bothBuzz(.48,150);digitReward(i);info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
+function complete(i){const bit=1<<i,was=!!(mask&bit);if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}mergeMask(mask|bit);if(!was){telemetry("challenge_complete",{gallery:data[i].short,elapsed:challengeElapsed[i]});sfx("good");bothBuzz(.48,150);digitReward(i);info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
 // Direction, persistent digit collection and guided next objective.
 // No forced camera turns. The small VR guide is attached below the central field of view.
 function locationName(pos){
@@ -827,26 +828,26 @@ const trophyHand=makeTrophy(world,.37);visible(trophyHand,false);
 const trophyTarget=box(0,1.30,13.8,1.4,1.7,1.4,G);
 trophyTarget.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});
 trophyTarget.setAttribute("data-interactive","true");trophyTarget.setAttribute("data-trophy","true");trophyTarget.classList.add("hit");visible(trophyTarget,false);
-const tossHit=box(0,.48,0,.95,1.10,.95,G,trophyHand);tossHit.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});tossHit.setAttribute("data-interactive","true");tossHit.setAttribute("data-trophy","true");visible(trophyHand,false);
+const tossHit=box(0,.48,0,1.35,1.55,1.35,G,trophyHand);tossHit.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});tossHit.setAttribute("data-interactive","true");tossHit.setAttribute("data-trophy","true");visible(trophyHand,false);
 const holdSign=group(0,2.28,13.1);label(0,0,0,3.25,.45,"HOLD • PASS • CATCH",holdSign,NAVY,W,22);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
 let trophyState=null,trophySeq=0,prevHand=null,throwVelocity=new T.Vector3();
 function trophyPacket(){return trophyState?{...trophyState,p:[...trophyState.p],v:[...trophyState.v]}:null}
-function validTrophy(t){return t&&typeof t.author==="string"&&t.author.length<=20&&Number.isSafeInteger(t.rev)&&t.rev>=0&&Number.isSafeInteger(t.seq)&&t.seq>=0&&["held","flight","rest"].includes(t.mode)&&Array.isArray(t.p)&&t.p.length===3&&t.p.every(Number.isFinite)&&Math.abs(t.p[0])<=4.6&&t.p[1]>=0&&t.p[1]<=4.3&&t.p[2]>=10.3&&t.p[2]<=15.1&&Array.isArray(t.v)&&t.v.length===3&&t.v.every(x=>Number.isFinite(x)&&Math.abs(x)<=8)}
+function validTrophy(t){return t&&typeof t.author==="string"&&t.author.length<=20&&Number.isSafeInteger(t.rev)&&t.rev>=0&&Number.isSafeInteger(t.seq)&&t.seq>=0&&["held","flight","rest"].includes(t.mode)&&Array.isArray(t.p)&&t.p.length===3&&t.p.every(Number.isFinite)&&Math.abs(t.p[0])<=22&&t.p[1]>=0&&t.p[1]<=4.3&&t.p[2]>=-22&&t.p[2]<=22&&Array.isArray(t.v)&&t.v.length===3&&t.v.every(x=>Number.isFinite(x)&&Math.abs(x)<=8)}
 function receiveTrophy(n,t){
  if(!unlocked||!validTrophy(t))return;
  const old=trophyState,newer=!old||t.rev>old.rev||t.rev===old.rev&&(t.author>old.author||t.author===old.author&&t.seq>old.seq);
  if(!newer)return;if(trophyHold){trophyHold=null;prevHand=null;suppressClickUntil=performance.now()+220}
- trophyState={...t,p:[...t.p],v:[...t.v]};visible(trophyHand,true);
+ trophyState={...t,p:[...t.p],v:[...t.v]};visible(trophyHand,true);visible(trophyTarget,false);
 }
 function grabTrophy(controller){
  if(!unlocked||!escaped||trophyHold||grabState)return;
- const pos=worldPos(controller);if(pos.z<10.3||Math.abs(pos.x)>4.5)return;
+ const pos=worldPos(controller);if(!trophyState&&(pos.z<10.0||Math.abs(pos.x)>4.6))return;if(trophyState&&new T.Vector3(...trophyState.p).distanceTo(pos)>5.5)return;
  trophyHold=controller;prevHand=null;throwVelocity.set(0,0,0);trophySeq=0;
  trophyState={rev:(trophyState?.rev||0)+1,author:puzzleAuthor,seq:0,mode:"held",p:[pos.x,Math.max(.05,Math.min(3.7,pos.y)),pos.z],v:[0,0,0]};
- visible(trophyHand,true);buzz(controller,.55,140);sfx("good");info("Hold the trophy. Release to pass.");if(roomNet)roomNet.broadcast()
+ visible(trophyHand,true);visible(trophyTarget,false);buzz(controller,.55,140);sfx("good");info("Hold the trophy. Release to pass.");if(roomNet)roomNet.broadcast()
 }
 function releaseTrophy(cancel=false){
- if(!trophyHold)return;const controller=trophyHold;trophyHold=null;prevHand=null;suppressClickUntil=performance.now()+220;
+ if(!trophyHold)return;carriedByDesktop=false;const controller=trophyHold;trophyHold=null;prevHand=null;suppressClickUntil=performance.now()+220;
  if(!trophyState||trophyState.author!==puzzleAuthor)return;
  const v=cancel?new T.Vector3():throwVelocity.clone();if(v.length()>5.2)v.setLength(5.2);
  trophyState.mode="flight";trophyState.v=v.toArray();trophyState.seq=++trophySeq;buzz(controller,.2,55);if(roomNet)roomNet.broadcast()
@@ -855,14 +856,14 @@ function updateTrophy(dt){
  if(!trophyState)return;
  const seconds=Math.min(.05,Math.max(.001,(dt||16)/1000));
  if(trophyState.author===puzzleAuthor){
-  if(trophyHold){const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion()),hand=worldPos(trophyHold).add(new T.Vector3(0,0,-.17).applyQuaternion(q));hand.x=Math.max(-4.36,Math.min(4.36,hand.x));hand.y=Math.max(.07,Math.min(3.7,hand.y));hand.z=Math.max(10.45,Math.min(14.9,hand.z));
+  if(trophyHold){const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion()),hand=worldPos(trophyHold).add(new T.Vector3(0,0,-.17).applyQuaternion(q));hand.x=Math.max(-21,Math.min(21,hand.x));hand.y=Math.max(.07,Math.min(3.7,hand.y));hand.z=Math.max(-21,Math.min(21,hand.z));
    if(prevHand){const instant=hand.clone().sub(prevHand).divideScalar(seconds);if(instant.length()<15)throwVelocity.lerp(instant,.35)}prevHand=hand.clone();
    trophyState.p=hand.toArray();trophyState.seq=++trophySeq;trophyHand.object3D.quaternion.copy(q)
   }else if(trophyState.mode==="flight"){
    const pos=new T.Vector3(...trophyState.p),v=new T.Vector3(...trophyState.v);v.y-=5.7*seconds;pos.addScaledVector(v,seconds);
    if(pos.y<.09){pos.y=.09;v.y=Math.abs(v.y)*.35;v.x*=.65;v.z*=.65}
-   if(Math.abs(pos.x)>4.2){pos.x=Math.sign(pos.x)*4.2;v.x*=-.45}
-   if(pos.z<10.45||pos.z>14.9){pos.z=Math.max(10.45,Math.min(14.9,pos.z));v.z*=-.45}
+   if(Math.abs(pos.x)>20.8){pos.x=Math.sign(pos.x)*20.8;v.x*=-.45}
+   if(Math.abs(pos.z)>20.8){pos.z=Math.sign(pos.z)*20.8;v.z*=-.45}
    if(pos.y>3.7){pos.y=3.7;v.y=-Math.abs(v.y)*.45}
    if(pos.y<=.10&&v.length()<.20){trophyState.mode="rest";v.set(0,0,0)}
    trophyState.p=pos.toArray();trophyState.v=v.toArray();trophyState.seq=++trophySeq;
@@ -909,7 +910,7 @@ function snapTurn(degrees){
 function stick(input){const a=input?.gamepad?.axes||[];return a.length>=4?[a[2]||0,a[3]||0]:[a[0]||0,a[1]||0]}
 function comfortToggle(){comfortMode=!comfortMode;$("comfort").textContent=comfortMode?"Movement: teleport":"Movement: walk";info(comfortMode?"Teleport-only mode.":"Walk and teleport enabled.");textPanel(comfortBtn,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT");textPanel(wristComfort,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT")}
 function updateMotion(time,dt){
- if(!started||comfortMode||grabState||!$("intro").hidden){moveMode=0;localVelocity.set(0,0,0);return}
+ if(!started||!roomReady&&!qaMode||comfortMode||grabState||!$("intro").hidden){moveMode=0;localVelocity.set(0,0,0);return}
  const session=xrSession(),inputs=[...(session?.inputSources||[])],l=inputs.find(i=>i.handedness==="left"),r=inputs.find(i=>i.handedness==="right");
  let [x,y]=session?stick(l):[(keysDown.has("d")?1:0)-(keysDown.has("a")?1:0),(keysDown.has("s")?1:0)-(keysDown.has("w")?1:0)];
  let run=session?!!l?.gamepad?.buttons?.[3]?.pressed:keysDown.has("shift");
@@ -924,14 +925,14 @@ function updateMotion(time,dt){
 }
 const accessBoard=group(-4.75,1.62,6.15,world,"0 90 0");box(0,0,-.06,3.48,1.62,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
 const comfortBtn=button(0,.08,.04,3.25,.37,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
-function localVoiceStatus(message,enabled,muted,connections){
- const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=!enabled?"Enable team voice":muted?"Unmute microphone":"Mute microphone";
- const b=$("voice-chat");if(b)b.textContent=!enabled?"Enable voice":muted?"Unmute mic":"Mute mic";
+function localVoiceStatus(message,enabled,muted,connections,hasMic){
+ const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=!hasMic?"Enable microphone":muted?"Unmute microphone":"Mute microphone";
+ const b=$("voice-chat");if(b)b.textContent=!hasMic?"Enable microphone":muted?"Unmute mic":"Mute mic";
  const off=$("voice-off");if(off)off.disabled=!enabled;
- for(const item of voiceControls)textPanel(item,enabled?(muted?"MIC MUTED":"MIC ON"):"ENABLE VOICE");
+ for(const item of voiceControls)textPanel(item,hasMic?(muted?"UNMUTE":"MUTE MIC"):"MIC ON");guideSignature="";
 }
-function toggleVoice(){connectRoom();if(roomNet)roomNet.toggleMute();else info("Voice chat requires a connected room.")}
-function stopVoice(){roomNet?.disableVoice();info("Voice chat off.")}
+function toggleVoice(){connectRoom();if(roomNet){roomNet.toggleMute();guideSignature=""}else info("Voice chat requires a connected room.")}
+function stopVoice(){roomNet?.disableVoice();info("Voice chat off. Use MIC ON to reconnect.")}
 const voiceWorldBtn=button(-.80,-.39,.04,1.47,.38,"ENABLE VOICE",toggleVoice,accessBoard,R,16);voiceControls.push(voiceWorldBtn);
 const voiceOffBtn=button(.80,-.39,.04,1.47,.38,"VOICE OFF",stopVoice,accessBoard,N,16);
 const wristMic=button(-.255,-.481,.025,.48,.12,"MIC ON",toggleVoice,guideRoot,N,12);voiceControls.push(wristMic);
@@ -946,27 +947,44 @@ function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x
 function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
  const fallback=(s)=>{const offset=new T.Vector3(s*.28,-.48,.08).applyAxisAngle(new T.Vector3(0,1,0),euler.y);return [pos[0]+offset.x,pos[1]+offset.y,pos[2]+offset.z]};
  return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
-function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=23&&a[1]>=-.5&&a[1]<=4.5&&a[2]>=-23&&a[2]<=23}
+function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=30&&a[1]>=-2&&a[1]<=6&&a[2]>=-30&&a[2]<=30}
 function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7&&(o.mode===undefined||[0,1,2].includes(o.mode))}
 function makeAvatar(n,initial){
- const g=group(0,0,0),body=group(0,0,0,g),skull=group(0,0,0,g),hands=[group(0,0,0,g),group(0,0,0,g)],color=palette[(n-1)%palette.length];
- cyl(0,-.46,0,.225,.48,color,body,.185,12);ball(0,-.22,0,.235,color,body,"1 .7 .64");
+ const profile=avatars[n-1]||avatars[0],g=group(0,0,0),body=group(0,0,0,g),skull=group(0,0,0,g),hands=[group(0,0,0,g),group(0,0,0,g)],color=profile.color;g.id="explorer-"+n;
+ cyl(0,-.44,0,.225,.49,color,body,.185,16);ball(0,-.20,0,.235,color,body,"1 .75 .66");
+ box(0,-.32,-.157,.30,.23,.04,color,body);box(0,-.48,-.161,.032,.36,.034,"#ece7d9",body);box(0,-.64,0,.40,.075,.28,NAVY,body);
  const legs=[-1,1].map(side=>{const hip=group(side*.112,-.66,0,body),knee=group(0,-.39,0,hip);cyl(0,-.18,0,.088,.37,NAVY,hip,.10,10);ball(0,0,0,.09,NAVY,knee);cyl(0,-.17,0,.075,.34,color,knee,.083,10);box(0,-.36,-.045,.17,.13,.26,"#e3e9f4",knee);return {hip,knee}});
  const shoulderBadge=label(0,-.34,-.227,.22,.13,"HQ",body,N,W,3);shoulderBadge.setAttribute("rotation","0 180 0");
- ball(0,0,0,.15,"#c89d77",skull,"1 1.12 .94");box(0,.013,-.135,.235,.11,.06,NAVY,skull);box(0,.014,-.172,.17,.055,.014,color,skull);
- for(let hand of hands){ball(0,0,0,.084,color,hand,".9 1.15 1");box(0,0,-.05,.07,.10,.095,NAVY,hand)}
- const tag=label(0,.31,0,1.0,.19,"EXPLORER "+n,g,N,W,16);const name=tag;const state={g,body,skull,hands,name,legs,target:initial,wave:0,phase:0,voice:false,muted:false};avatarMap.set(n,state);
+ ball(0,0,0,.15,profile.skin,skull,"1 1.12 .94");
+ ball(0,.085,.018,.151,profile.hair,skull,"1 .75 .96");
+ for(const side of [-1,1]){ball(side*.147,-.015,0,.038,profile.skin,skull,".65 1.2 .75");ball(side*.055,.010,-.137,.025,W,skull,"1 .66 .43");ball(side*.055,.010,-.149,.012,"#202438",skull,"1 .80 .42")}
+ ball(0,-.019,-.144,.034,profile.skin,skull,".68 .90 1");box(0,-.073,-.129,.074,.012,.015,"#6b4035",skull);
+ if(n===2||n===5){ball(0,.13,.008,.156,color,skull,"1 .42 1");box(0,.105,-.127,.22,.024,.17,color,skull)}
+ if(n===4){for(const side of [-1,1])ball(side*.143,.010,.036,.074,profile.hair,skull,".8 1.35 .78")}
+ if(n===6){box(0,.012,-.146,.21,.045,.018,NAVY,skull);box(0,.012,-.157,.018,.019,.012,G,skull)}
+
+ for(let hand of hands){ball(0,0,0,.076,profile.skin,hand,".82 1.1 1");box(0,0,.055,.12,.11,.075,color,hand);ball(.06,-.015,-.015,.029,profile.skin,hand)}
+ const tag=label(0,.32,0,.86,.19,profile.name.toUpperCase()+" · "+n,g,N,W,16);const name=tag;const state={g,body,skull,hands,name,legs,target:initial,wave:0,phase:0,voice:false,muted:false};avatarMap.set(n,state);
  g.object3D.position.fromArray(initial.h);skull.object3D.rotation.y=initial.yaw;body.object3D.rotation.y=initial.yaw;
  for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
  return state;
 }
 function receive(n,o,remoteMask,wave,puzzle,trophy,voice,muted){
  if(!validPose(o))return;
- let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));if(a.voice!==voice||a.muted!==muted){a.voice=voice;a.muted=muted;textPanel(a.name,"EXPLORER "+n+(voice?(muted?" | MUTED":" | MIC"):""))}mergeMask(remoteMask);acceptPuzzle(n,puzzle);receiveTrophy(n,trophy);
+ let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));if(a.voice!==voice||a.muted!==muted){a.voice=voice;a.muted=muted;textPanel(a.name,(avatars[n-1]?.name||"Explorer "+n).toUpperCase()+(voice?(muted?" | LISTEN":" | MIC"):""))}mergeMask(remoteMask);acceptPuzzle(n,puzzle);receiveTrophy(n,trophy);
 }
 function remove(n){const a=avatarMap.get(n);if(a){a.g.remove();avatarMap.delete(n)}const ghost=remoteHeld.get(n);if(ghost){ghost.remove();remoteHeld.delete(n)}}
-function networkStatus(message,count,id,room){players=count;slot=id;netMessage=message;$("network").textContent=message+" | "+count+"/6 connected"+(id?" | Explorer "+id:"");
- textPanel(teamPanel,message+" | "+count+"/6 explorers"+(id?" | You: "+id:""));$("room").textContent=room;
+function networkStatus(message,count,id,room,peers=[]){
+ const before=roomReady;players=count;slot=id;netMessage=message;roster=peers;roomReady=qaMode||id>0;
+ const full=/ROOM FULL/.test(message),identity=id?avatars[id-1]?.name||"Explorer "+id:"";
+ const status=full?"ROOM FULL | 6/6":message+" | "+count+"/6 connected"+(identity?" | You: "+identity:"");
+ $("network").textContent=status;$("room-status").textContent=status;$("room-status").classList.toggle("full",full);
+ $("room-roster").textContent=identity?["You: "+identity,...peers.map(n=>avatars[n-1]?.name||"Explorer "+n)].join(" · "):"No slot reserved.";
+ textPanel(teamPanel,full?"ROOM FULL":count+"/6 | "+(identity||"Joining"));
+ $("room").textContent=room;$("retry-room").hidden=roomReady;$("start").disabled=!roomReady;$("vr2").disabled=!roomReady;$("vr").disabled=!roomReady;
+ if(id>0&&!spawned){spawned=true;const sp=[[-1.8,3.1],[0,3.1],[1.8,3.1],[-1.8,5.0],[0,5.0],[1.8,5.0]][id-1];travel(...sp)}
+ if(before&&!roomReady&&started){started=false;$("intro").hidden=false;if(xrSession())scene.exitVR();info("Connection lost. Rejoin the room.")}
+ guideSignature="";
 }
 function updateTimers(){for(let i=0;i<3;i++){const b=badgePanels[i],done=!!(mask&(1<<i));if(done){if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}textPanel(b.timer,challengeElapsed[i]?"DONE "+formatTime(challengeElapsed[i]):"DONE")}else if(challengeClock[i]){const remain=challengeLimit[i]-Math.floor((performance.now()-challengeClock[i])/1000);textPanel(b.timer,remain>=0?formatTime(remain):"+"+formatTime(-remain));b.timer.children[0].setAttribute("material","color",remain<0?R:N)}else textPanel(b.timer,formatTime(challengeLimit[i]))}}
 function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
@@ -979,7 +997,7 @@ function tick(time,dt){
    if(i===1&&a.wave>Date.now()){t.x+=.13*Math.sin(time*.012);t.y+=.35}
    hand.object3D.position.lerp(t,alpha);
   });
-  const target=new T.Vector3(cam.x,root.position.y+.27,cam.z);a.name.object3D.lookAt(target);
+  const target=new T.Vector3(cam.x,root.position.y+.32,cam.z);a.name.object3D.lookAt(target);
   // A soft bob only for the floating torso; never rotate the viewer.
   const mode=q.mode||0;a.phase+=(dt||16)/1000*(mode===2?10:5.2);const amp=mode===2?.85:mode===1?.48:0;
   a.legs.forEach((leg,i)=>{const cycle=a.phase+i*Math.PI,hip=Math.sin(cycle)*amp;leg.hip.object3D.rotation.x+=(hip-leg.hip.object3D.rotation.x)*alpha;const knee=Math.max(0,-Math.cos(cycle))*amp*.7;leg.knee.object3D.rotation.x+=(knee-leg.knee.object3D.rotation.x)*alpha});
@@ -996,17 +1014,19 @@ function tick(time,dt){
 AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
- if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
- connectRoom();
+ if(started||(!roomReady&&!qaMode))return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
+ connectRoom();roomNet?.listen();telemetry("start");
 }
 function connectRoom(){if(roomNet)return;
- if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus});
- else networkStatus("Solo mode",1,0,"offline");
+ if(qaMode){networkStatus("QA offline",1,1,"qa");return}
+ if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus,event:telemetry});
+ else networkStatus("Network library unavailable | reload",0,0,"");
 }
-$("start").onclick=start;
+$("start").onclick=start;$("retry-room").onclick=()=>roomNet?roomNet.retry():connectRoom();$("gaze-mode").onchange=e=>{gazeMode=e.target.checked};
 let enteringVR=false;
 function enterImmersive(){
- if(enteringVR||xrSession())return;
+ if(enteringVR||xrSession()||(!roomReady&&!qaMode))return;
+ roomNet?.listen();
  if(!navigator.xr){$("xr-status").textContent="Immersive VR unavailable. Open in Meta Quest Browser over HTTPS.";return}
  enteringVR=true;$("xr-status").textContent="Starting immersive VR...";
  wakeAudio();
@@ -1030,7 +1050,7 @@ $("narrator-small").onchange=e=>chooseVoice(e.target.value,true);
 $("voice-volume").oninput=e=>{voiceVolume=Number(e.target.value);if(activeAudio)activeAudio.volume=voiceVolume};
 initVoicePool();
 $("reconnect").onclick=()=>roomNet&&roomNet.retry();
-$("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (letters and numbers).");if(room&&/^[a-z0-9-]{3,40}$/i.test(room)){const u=new URL(location.href);u.searchParams.set("room",room.toLowerCase());location.href=u.toString()}};
+// One shared room per link; no random per-device room switching.
 $("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
 scene.addEventListener("enter-vr",()=>{if(!xrSession())return;start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);visible(guideRoot,false);refreshGuide(true)});
 scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy(true);document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
@@ -1041,7 +1061,8 @@ window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT"
 badgePanels.forEach(b=>visible(b.challenge,false));
 nearControls.forEach(b=>{visible(b.start,false);const p=badgePanels[b.i];visible(p.detail,false);visible(p.listen,false);visible(p.back,false)});
 progress();
-networkStatus("Ready to join",1,0,"");
+networkStatus("Joining room",0,0,"");
+if(scene.hasLoaded)connectRoom();else scene.addEventListener("loaded",connectRoom,{once:true});
 refreshGuide(true);
-if(new URLSearchParams(location.search).get("qa")==="1")window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,canWalk,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
+if(qaMode)window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,canWalk,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
 })();
