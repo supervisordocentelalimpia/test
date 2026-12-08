@@ -1,0 +1,96 @@
+/* Heritage Quest 6 — six admission slots, reliable room presence, receive-only or microphone voice. */
+window.startMuseumRoom=function(api){
+ const params=new URLSearchParams(location.search), room=(params.get("room")||"cevaz-ll-heritage").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40)||"cevaz-ll-heritage",prefix="cevaz-landmarks-v6-"+room+"-";
+ const MAX=6, conns=new Map(), calls=new Map(), speakers=new Map(), states=new Map(), tried=new Map();
+ let peer=null,slot=0,admitted=false,closed=false,claimTimer,scanTimer,sendTimer,epoch=0,voiceWanted=false,mic=null,muted=true,silent=null,ctx=null,silentOsc=null,voicePending=false,micRequest=0,voiceMessage="Voice off",lastStatus="";
+ const id=n=>prefix+n, peerNum=p=>typeof p==="string"&&p.startsWith(prefix)?Number(p.slice(prefix.length)):0;
+ function connected(){return [...conns].filter(([n,c])=>c.open&&states.has(n)).map(([n])=>n)}
+ function show(message){const roster=connected();const signature=[message,slot,roster.join(",")].join("|");if(signature!==lastStatus){lastStatus=signature;api.status(message,admitted?roster.length+1:0,admitted?slot:0,room,roster)}}
+ function showVoice(msg=voiceMessage){voiceMessage=msg;api.voiceStatus?.(msg,voiceWanted,muted,speakers.size,!!mic)}
+ function packet(){return {v:6,type:"state",pose:api.pose(),mask:api.mask()&15,wave:api.wave()||0,puzzle:api.puzzle?.()||null,trophy:api.trophy?.()||null,voice:voiceWanted,muted:!mic||muted}}
+ function send(c,d){if(c.open)try{c.send(d)}catch(e){}}
+ function broadcast(){if(!admitted)return;const d=packet();for(const c of conns.values())send(c,d)}
+ function stopAudio(n){const a=speakers.get(n);if(a){try{a.source?.disconnect()}catch(e){}if(a.el){a.el.pause();a.el.srcObject=null;a.el.remove()}speakers.delete(n)}}
+ function closeCall(n){const c=calls.get(n);calls.delete(n);if(c)try{c.close()}catch(e){}stopAudio(n)}
+ function drop(n,c){if(conns.get(n)!==c)return;conns.delete(n);states.delete(n);closeCall(n);api.remove(n);if(admitted)show("Connected to room");showVoice()}
+ function bind(c,n){if(!Number.isInteger(n)||n<1||n>MAX||n===slot){c.close();return}
+  const prev=conns.get(n);if(prev){if(prev.open){c.close();return}drop(n,prev);try{prev.close()}catch(e){}}
+  conns.set(n,c);const timer=setTimeout(()=>{if(!c.open){drop(n,c);c.close()}},14000);
+  c.on("open",()=>{clearTimeout(timer);send(c,packet());show("Connecting to explorers...")});
+  c.on("data",d=>{
+   if(!admitted||!d||d.v!==6||d.type!=="state"||!api.validPose(d.pose)||!Number.isInteger(d.mask)||d.mask<0||d.mask>15)return;
+   const first=!states.has(n);states.set(n,{at:Date.now(),voice:d.voice===true,muted:d.muted===true});
+   if(!d.voice)closeCall(n);
+   api.receive(n,d.pose,d.mask,Number.isFinite(d.wave)?d.wave:0,d.puzzle,d.trophy,d.voice===true,d.muted===true);
+   if(first){show("Connected to room");send(c,packet());api.event?.("peer_join",{explorer:n})}
+  });
+  const done=()=>{clearTimeout(timer);drop(n,c)};c.on("close",done);c.on("error",done)
+ }
+ // Every admitted explorer may listen without granting microphone permission.
+ function unlockAudio(){
+  try{if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();const dst=ctx.createMediaStreamDestination(),gain=ctx.createGain();gain.gain.value=0;silentOsc=ctx.createOscillator();silentOsc.connect(gain);gain.connect(dst);silentOsc.start();silent=dst.stream}
+   ctx.resume().catch(()=>{});for(const a of speakers.values())a.el?.play().catch(()=>{});return !!silent
+  }catch(e){return false}
+ }
+ function stream(){return mic||silent}
+ function setSendTrack(){
+  const track=stream()?.getAudioTracks()[0];if(!track)return;
+  if(mic)track.enabled=!muted;
+  for(const c of calls.values()){try{const sender=c.peerConnection?.getSenders()?.find(s=>s.track?.kind==="audio");if(sender)sender.replaceTrack(track).catch(()=>{const n=peerNum(c.peer);closeCall(n)})}catch(e){}}
+ }
+ function listen(){if(!unlockAudio()){showVoice("Audio unavailable");return false}voiceWanted=true;showVoice(mic?(muted?"Mic muted":"Mic on"):"Listen only");broadcast();return true}
+ async function enableVoice(){listen();if(voicePending)return false;
+  if(mic){muted=false;setSendTrack();showVoice("Mic on");broadcast();return true}
+  if(!navigator.mediaDevices?.getUserMedia){showVoice("Mic unavailable | listening");return false}
+  voicePending=true;const req=++micRequest;showVoice("Allow microphone access");
+  try{const m=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(closed||req!==micRequest){m.getTracks().forEach(t=>t.stop());return false}
+   mic=m;muted=false;setSendTrack();showVoice("Mic on");broadcast();api.event?.("voice_on",{});return true
+  }catch(e){showVoice("Mic blocked | listening only");api.event?.("voice_denied",{});return false}finally{voicePending=false}
+ }
+ function disableVoice(){micRequest++;voiceWanted=false;muted=true;const old=mic;mic=null;if(old)old.getTracks().forEach(t=>t.stop());for(const n of [...calls.keys()])closeCall(n);showVoice("Voice off");broadcast();api.event?.("voice_off",{})}
+ function toggleMute(){if(!mic||!voiceWanted)return enableVoice();muted=!muted;setSendTrack();showVoice(muted?"Mic muted":"Mic on");broadcast();api.event?.(muted?"voice_muted":"voice_on",{});return Promise.resolve(true)}
+ function bindCall(c,n){calls.set(n,c);c._created=Date.now();
+  c.on("stream",str=>{if(calls.get(n)!==c||!voiceWanted)return;stopAudio(n);let source=null,el=null;
+   try{if(ctx&&ctx.state==="running"){source=ctx.createMediaStreamSource(str);source.connect(ctx.destination)}else throw Error("audio context not running")}catch(e){el=document.createElement("audio");el.autoplay=true;el.playsInline=true;el.hidden=true;el.srcObject=str;document.body.appendChild(el);el.play().catch(()=>showVoice("Tap microphone button to unlock sound"))}
+   speakers.set(n,{source,el});showVoice(mic?(muted?"Mic muted":"Mic on"):"Listen only")
+  });
+  const end=()=>{if(calls.get(n)===c){closeCall(n);showVoice()}};c.on("close",end);c.on("error",end)
+ }
+ function scanVoice(){if(!voiceWanted||!stream())return;for(const [n,s] of states){
+  if(!s.voice||!conns.get(n)?.open)continue;const c=calls.get(n);if(c&&!c.open&&!speakers.has(n)&&Date.now()-c._created>18000)closeCall(n);
+  if(n<slot&&!calls.has(n)){try{const v=peer.call(id(n),stream(),{metadata:{v:6,room,voice:true}});if(v)bindCall(v,n)}catch(e){}}
+ }}
+ function scan(){
+  if(!admitted||!peer||peer.destroyed||peer.disconnected)return;
+  // Higher-numbered peers initiate. Retry missing slots individually; never close unrelated pending offers.
+  for(let n=1;n<slot;n++){if(!conns.has(n)&&Date.now()-(tried.get(n)||0)>5500){tried.set(n,Date.now());try{bind(peer.connect(id(n),{serialization:"json",reliable:true,metadata:{v:6,room}}),n)}catch(e){}}}
+  for(const [n,s] of states){if(Date.now()-s.at>26000){const c=conns.get(n);if(c){drop(n,c);c.close()}}}
+  scanVoice();show("Connected to room")
+ }
+ function teardown(){admitted=false;clearInterval(scanTimer);clearInterval(sendTimer);for(const [n,c] of [...conns]){drop(n,c);try{c.close()}catch(e){}}states.clear();tried.clear();const old=peer;peer=null;slot=0;if(old)try{old.destroy()}catch(e){}}
+ function schedule(n,delay){clearTimeout(claimTimer);if(!closed)claimTimer=setTimeout(()=>claim(n),delay)}
+ function claim(n){
+  teardown();const run=++epoch;
+  if(n>MAX){show("ROOM FULL | 6/6 reserved");api.event?.("room_full",{});return}
+  show("Joining room | slot "+n+" of 6");
+  if(!window.Peer){show("Network library unavailable | retry");return}
+  let p;try{p=new Peer(id(n),{secure:true,debug:1,pingInterval:5000});peer=p}catch(e){show("Network unavailable | retry");return}
+  const timer=setTimeout(()=>{if(peer===p&&!admitted){teardown();show("Signaling timeout | retry")}},18000);
+  p.on("open",()=>{if(peer!==p||epoch!==run)return;clearTimeout(timer);slot=n;admitted=true;show("Connected to room");api.event?.("join",{});scan();scanTimer=setInterval(scan,2200);sendTimer=setInterval(broadcast,110)});
+  p.on("connection",c=>{const k=peerNum(c.peer);if(peer!==p||!admitted||!c.metadata||c.metadata.room!==room||c.metadata.v!==6||k<=slot||k>MAX){c.close();return}bind(c,k)});
+  p.on("call",c=>{const k=peerNum(c.peer);if(peer!==p||!admitted||!voiceWanted||!stream()||!c.metadata||c.metadata.v!==6||c.metadata.room!==room||k<=slot||k>MAX||!conns.get(k)?.open||calls.has(k)){c.close();return}bindCall(c,k);try{c.answer(stream())}catch(e){closeCall(k)}});
+  p.on("error",err=>{
+   if(peer!==p)return;
+   if(!admitted&&err.type==="unavailable-id"){clearTimeout(timer);schedule(n+1,220+Math.random()*250);return}
+   if(err.type==="peer-unavailable")return; // missing lower slots are normal
+   if(!admitted){clearTimeout(timer);teardown();show("Signaling failed | retry");return}
+   show("Network issue | retrying");
+   if(p.disconnected&&!p.destroyed)setTimeout(()=>{if(peer===p&&p.disconnected)try{p.reconnect()}catch(e){schedule(1,1000)}},1800)
+  });
+  p.on("disconnected",()=>{if(peer!==p||closed)return;show("Signaling reconnecting");setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)try{p.reconnect()}catch(e){schedule(1,1000)}},1400)});
+  p.on("close",()=>{clearTimeout(timer);if(peer===p&&!closed){teardown();show("Connection lost | rejoin")}});
+ }
+ const controller={room,slot:()=>slot,admitted:()=>admitted,online:()=>connected().length,roster:()=>connected(),listen,enableVoice,disableVoice,toggleMute,broadcast,retry(){closed=false;lastStatus="";schedule(1,0)},voiceState:()=>({enabled:voiceWanted,muted:!mic||muted,hasMic:!!mic,connections:speakers.size,message:voiceMessage}),close(){closed=true;api.event?.("leave",{});clearTimeout(claimTimer);disableVoice();teardown();if(ctx){try{silentOsc?.stop();ctx.close()}catch(e){}ctx=null;silent=null}}};
+ window.addEventListener("pagehide",()=>controller.close());window.addEventListener("pageshow",e=>{if(e.persisted)controller.retry()});
+ claim(1);return controller
+};
