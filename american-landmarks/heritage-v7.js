@@ -733,7 +733,7 @@ function guidePlan(){
 function nextObjective(){wakeAudio();guidePlan().run();guideSignature="";refreshGuide(true)}
 function toggleGuide(){wristForcedUntil=wristForcedUntil>Date.now()?0:Date.now()+6000;guideSignature="";refreshGuide(true)}
 // Start directory directly in front of the spawn point.
-const directory=group(-3.5,1.42,7.1,world,"0 90 0");directory.setAttribute("scale","0.76 0.76 0.76");
+const directory=group(-8.4,1.42,5.8,world,"0 90 0");directory.setAttribute("scale","0.76 0.76 0.76");
 box(0,0,-.08,5.75,2.65,.18,NAVY,directory);
 box(0,1.26,.015,5.75,.10,.08,G,directory);
 label(0,1.02,.035,5.55,.38,"YOUR MISSION  |  START HERE",directory,R,W,26);
@@ -746,7 +746,7 @@ data.forEach((d,i)=>{
  directoryButtons.push(buttonEntry);
 });
 button(-1.35,-1.14,.06,2.50,.30,"GUIDED NEXT",nextObjective,directory,R,23);
-button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory,N,23);
+button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(...keypad),directory,N,23);
 // Compact in-headset mission card; never moves the viewer or forces a turn.
 const guideRoot=group(0,0,0,world);guideRoot.id="wrist-guide";guideRoot.setAttribute("scale","0.55 0.55 0.55");
 // Wrist panel: a single flat canvas, separate large controls. No 3D labels cross.
@@ -1001,6 +1001,7 @@ function canWalk(x,z){
   }
  }
  if(Math.abs(x+7.6)<2.1&&Math.abs(z+6.05)<.35)return false;
+ if(Math.hypot(x-2.8,z+2.8)<1.72)return false;
  return true
 }
 function moveWorld(dx,dz,dt){
@@ -1033,7 +1034,7 @@ function updateMotion(time,dt){
  const moving=moveWorld(desired.x*speed*seconds,desired.z*speed*seconds,seconds);moveMode=moving?(run?2:1):0;
  if(moveMode){movePhase+=seconds*(run?8.5:5.0);if(time-stepClock>(run?340:540)){stepClock=time;if(!narrationActive)tone(run?105:84,.10,0,.020,"triangle")}}
 }
-const accessBoard=group(-5.35,1.62,7.9,world,"0 90 0");box(0,-.41,-.06,3.48,2.40,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
+const accessBoard=group(-9,1.62,9,world,"0 90 0");box(0,-.41,-.06,3.48,2.40,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
 const comfortBtn=button(0,.08,.04,3.25,.37,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
 function updateAdmission(){const ready=qaMode||(roomReady&&audioAuthorized);$("start").disabled=!ready;$("vr2").disabled=!ready;$("vr").disabled=!ready;$("permission-status").textContent=qaMode?"QA preview":audioAuthorized?"Audio and microphone authorized.":"Enable audio and microphone to join the experience."}
 async function authorizeAudio(){connectRoom();if(!roomNet&&!qaMode){$("permission-status").textContent="Connecting to room. Retry when ready.";return}const btn=$("enable-voice");btn.disabled=true;$("permission-status").textContent="Allow microphone access in your browser.";
@@ -1117,13 +1118,13 @@ function ringChime(i){if(!at(9,8,5.4)){info("Move closer to the chimes.");return
 for(let i=0;i<3;i++){const x=(i-1)*1.55;box(x,1.22,-.08,.10,1.20,.16,G,garden);const bell=group(x,1.27,.15,garden);cone(0,0,0,.40,.19,.53,"#d6b66e",bell,24);cyl(0,-.27,0,.41,.07,"#efcf81",bell,.41,24);ball(0,-.35,0,.082,NAVY,bell);chimeMeshes.push(bell);click(bell,()=>ringChime(i));chimeButtons.push(button(x,.56,.06,1.38,.40,String(chimeYears[i]),()=>ringChime(i),garden,N,6))}
 for(const x of [-2.4,2.4])box(x,.75,-.12,.15,1.5,.23,G,garden);
 // Ambient fountain sculpture and garden benches. Static geometry, restrained animation.
-const fountain=group(0,0,-2.6);
+const fountain=group(2.8,0,-2.8);
 cyl(0,.13,0,1.62,.26,STONE,fountain,1.62,40);cyl(0,.29,0,1.45,.08,"#427fb2",fountain,1.45,40);
 cyl(0,.63,0,.18,.70,G,fountain,.18,16);cyl(0,1.03,0,.62,.12,STONE,fountain,.62,32);cyl(0,1.14,0,.51,.07,"#427fb2",fountain,.51,32);
 for(let i=0;i<8;i++){const a=i*Math.PI/4,x=Math.cos(a)*.40,z=Math.sin(a)*.40;const d=ball(x,1.23,z,.045,"#b2def4",fountain);d.setAttribute("animation__water",{property:"position",from:p(x,1.23,z),to:p(x*2.9,.40,z*2.9),dur:1250+i*63,loop:true,easing:"easeInQuad"})}
 for(const side of [-1,1])for(const z of [-9,5,11]){const bench=group(side*10,0,z,world,p(0,side*90,0));box(0,.50,0,1.85,.15,.48,"#cab89d",bench);box(0,.87,.22,1.85,.54,.11,"#a18d71",bench);for(const x of [-.68,.68])box(x,.24,0,.13,.48,.38,NAVY,bench)}
 // Live wayfinding map: update at 2 Hz, no camera render cost.
-const mapBoard=group(0,1.74,7.3,world,"0 180 0");box(0,0,-.10,4.35,3.10,.22,NAVY,mapBoard);
+const mapBoard=group(-4.7,1.74,7.8,world,"0 180 0");box(0,0,-.10,4.35,3.10,.22,NAVY,mapBoard);
 const mapCanvas=document.createElement("canvas");mapCanvas.width=1024;mapCanvas.height=760;const mapTex=new T.CanvasTexture(mapCanvas);mapTex.colorSpace=T.SRGBColorSpace;mapTex.minFilter=T.LinearFilter;
 imagePlane(0,.10,.035,4.13,2.80,mapTex,mapBoard);label(0,1.64,.035,4.20,.37,"HERITAGE PARK | LIVE MAP",mapBoard,R,W,26);
 function updateWorldMap(){const c=mapCanvas.getContext("2d"),cx=512,cy=361,scale=10.4;c.fillStyle="#18254a";c.fillRect(0,0,1024,760);c.fillStyle="#e3d6bb";c.beginPath();c.arc(cx,cy,scale*31,0,Math.PI*2);c.fill();
