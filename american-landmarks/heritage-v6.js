@@ -804,11 +804,12 @@ function routeUpdate(time,cam){
  for(let i=0;i<routeCount;i++){const c=(i===pulse||i===(pulse+1)%routeCount)?"#fff3bc":G;if(pathLights[i].last!==c){pathLights[i].light.setAttribute("material","color",c);pathLights[i].last=c}}
 }
 function xrSession(){return scene.renderer?.xr?.getSession?.()||null}
-function hasController(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand)}
+function hasController(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand&&!s.hand)}
+function hasHand(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand&&!!s.hand)}
 function wristUpdate(cam){
- const pos=worldPos(left),dist=cam.distanceTo(pos),forward=new T.Vector3(0,0,-1).applyQuaternion(head.object3D.getWorldQuaternion(new T.Quaternion()));
+ const pos=hasHand("left")&&handInputs.left.valid?handInputs.left.wrist:worldPos(left),dist=cam.distanceTo(pos),forward=new T.Vector3(0,0,-1).applyQuaternion(head.object3D.getWorldQuaternion(new T.Quaternion()));
  const delta=pos.clone().sub(cam),raised=pos.y>=cam.y-.48&&pos.y<cam.y+.30&&dist>.22&&dist<1.02&&delta.dot(forward)>.10;
- const should=!!xrSession()&&hasController("left")&&(raised||wristForcedUntil>Date.now());
+ const should=!!xrSession()&&(hasController("left")||hasHand("left"))&&(raised||wristForcedUntil>Date.now());
  if(guideRoot.object3D.visible!==should)visible(guideRoot,should);
  if(should){const dest=pos.clone();dest.y+=.19;const away=dest.clone().sub(cam);if(away.length()<.60)dest.copy(cam.clone().add(away.normalize().multiplyScalar(.60)));guideRoot.object3D.position.lerp(dest,.35);guideRoot.object3D.lookAt(cam)}
 }
@@ -818,7 +819,7 @@ const rewardText=txt(0,0,.05,.30,"?",NAVY,rewardFX,2);
 visible(rewardFX,false);let rewardFlight=null;
 function digitReward(i){const [x,z]=spot(i,0,-5.8);rewardFlight={at:performance.now(),from:new T.Vector3(x,1.65,z),i};set(rewardText,String(data[i].number));visible(rewardFX,true)}
 function updateReward(time,cam){
- if(!rewardFlight)return;const t=Math.min(1,(performance.now()-rewardFlight.at)/1000),target=hasController("left")?worldPos(left):cam.clone().add(new T.Vector3(0,-.35,0));const from=rewardFlight.from;
+ if(!rewardFlight)return;const t=Math.min(1,(performance.now()-rewardFlight.at)/1000),target=hasHand("left")&&handInputs.left.valid?handInputs.left.wrist:hasController("left")?worldPos(left):cam.clone().add(new T.Vector3(0,-.35,0));const from=rewardFlight.from;
  rewardFX.object3D.position.copy(from).lerp(target,t);rewardFX.object3D.position.y+=Math.sin(Math.PI*t)*.7;rewardFX.object3D.lookAt(cam);
  if(t===1){visible(rewardFX,false);rewardFlight=null;wristForcedUntil=Date.now()+1800}
 }
@@ -856,7 +857,7 @@ function updateTrophy(dt){
  if(!trophyState)return;
  const seconds=Math.min(.05,Math.max(.001,(dt||16)/1000));
  if(trophyState.author===puzzleAuthor){
-  if(trophyHold){const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion()),hand=worldPos(trophyHold).add(new T.Vector3(0,0,-.17).applyQuaternion(q));hand.x=Math.max(-21,Math.min(21,hand.x));hand.y=Math.max(.07,Math.min(3.7,hand.y));hand.z=Math.max(-21,Math.min(21,hand.z));
+  if(trophyHold){const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion()),hand=worldPos(trophyHold).add((carriedByDesktop?new T.Vector3(.35,-.43,-.65):new T.Vector3(0,0,-.17)).applyQuaternion(q));hand.x=Math.max(-21,Math.min(21,hand.x));hand.y=Math.max(.07,Math.min(3.7,hand.y));hand.z=Math.max(-21,Math.min(21,hand.z));
    if(prevHand){const instant=hand.clone().sub(prevHand).divideScalar(seconds);if(instant.length()<15)throwVelocity.lerp(instant,.35)}prevHand=hand.clone();
    trophyState.p=hand.toArray();trophyState.seq=++trophySeq;trophyHand.object3D.quaternion.copy(q)
   }else if(trophyState.mode==="flight"){
@@ -880,6 +881,90 @@ for(const controller of [left,right]){
  controller.addEventListener("triggerup",()=>{if(grabState?.controller===controller)releaseTile(controller);if(trophyHold===controller)releaseTrophy()});
  controller.addEventListener("controllerdisconnected",()=>{if(grabState?.controller===controller)releaseTile(controller,true);if(trophyHold===controller)releaseTrophy(true)});
 }
+// Native WebXR hand input, including controller-free navigation and accessible dwell selection.
+const handInputs={};for(const hand of ["left","right"]){
+ const proxy=group(0,0,0,rig);proxy._hand=hand;
+ const ray=group(0,0,0,proxy);box(0,0,-.23,.007,.007,.46,"#cceaff",ray);visible(ray,false);
+ handInputs[hand]={proxy,ray,wrist:new T.Vector3(),valid:false,pending:null,down:false};
+}
+const nativeRay=new T.Raycaster();nativeRay.far=22;
+function handPose(frame,input){
+ const h=handInputs[input.handedness],ref=scene.renderer?.xr?.getReferenceSpace?.();
+ if(!h||!input.hand||!frame||!ref)return null;
+ try{
+  const pose=frame.getPose(input.targetRaySpace,ref),w=frame.getJointPose(input.hand.get("wrist"),ref);
+  if(!pose||!w){h.valid=false;visible(h.ray,false);return null}
+  const t=pose.transform;h.proxy.object3D.position.set(t.position.x,t.position.y,t.position.z);
+  h.proxy.object3D.quaternion.set(t.orientation.x,t.orientation.y,t.orientation.z,t.orientation.w);
+  h.proxy.object3D.updateMatrixWorld(true);
+  h.wrist.copy(rig.object3D.localToWorld(new T.Vector3(w.transform.position.x,w.transform.position.y,w.transform.position.z)));
+  h.valid=true;if(!h.ray.object3D.visible)visible(h.ray,true);return h
+ }catch(e){h.valid=false;return null}
+}
+function findRayHit(origin,dir){
+ nativeRay.set(origin,dir);let best=null,near=nativeRay.far;
+ for(const e of scene.querySelectorAll(".hit")){
+  if(!isVisibleHit(e))continue;
+  const hits=nativeRay.intersectObject(e.object3D,true);
+  if(hits.length&&hits[0].distance<near){near=hits[0].distance;best=e}
+ }
+ return best
+}
+function rayHit(proxy){return findRayHit(worldPos(proxy),new T.Vector3(0,0,-1).applyQuaternion(proxy.object3D.getWorldQuaternion(new T.Quaternion())))}
+function activateHit(hit){if(!hit||!isVisibleHit(hit))return;hit.emit("click",{input:"hand-or-gaze"},false)}
+function handleHandStart(e){
+ const input=e.inputSource;if(!input?.hand||!roomReady)return;const h=handPose(e.frame,input);if(!h)return;
+ wakeAudio();h.down=true;h.pending=rayHit(h.proxy);const hit=h.pending;
+ if(hit?.hasAttribute("data-tile")){h.pending=null;grabTile(h.proxy,Number(hit.getAttribute("data-tile")))}
+ else if(hit===trophyTarget||hit===tossHit){h.pending=null;grabTrophy(h.proxy)}
+ else if(!hit&&input.handedness==="left"){handWalk=true;handWalkSince=performance.now()}
+}
+function handleHandEnd(e){
+ const h=handInputs[e.inputSource?.handedness];if(!h||!e.inputSource?.hand)return;
+ if(e.inputSource.handedness==="left")handWalk=false;
+ handPose(e.frame,e.inputSource);h.down=false;
+ if(grabState?.controller===h.proxy)releaseTile(h.proxy);
+ else if(trophyHold===h.proxy)releaseTrophy();
+ else if(h.pending&&h.pending===rayHit(h.proxy))activateHit(h.pending);
+ h.pending=null
+}
+let boundSession=null;
+function bindXRInputs(){
+ const sess=xrSession();if(!sess||sess===boundSession)return;boundSession=sess;
+ sess.addEventListener("selectstart",handleHandStart);sess.addEventListener("selectend",handleHandEnd);
+ sess.addEventListener("end",()=>{handWalk=false;boundSession=null;for(const h of Object.values(handInputs)){h.valid=false;h.pending=null;h.down=false;visible(h.ray,false)}});
+}
+const gazeDot=el("a-ring",{position:"0 0 -1.1",radiusInner:.007,radiusOuter:.011,material:"shader:flat;color:#e6cc84;depthTest:false;side:double"},head);visible(gazeDot,false);
+let gazeTarget=null,gazeSince=0,gazeLatched=false,lastRayTime=0;
+function updateHands(time){
+ const sess=xrSession();if(!sess){if(gazeDot.object3D.visible)visible(gazeDot,false);return}
+ bindXRInputs();const frame=scene.renderer?.xr?.getFrame?.(),sources=[...sess.inputSources];
+ for(const [hand,h] of Object.entries(handInputs)){
+  const input=sources.find(i=>i.handedness===hand&&i.hand);
+  if(input&&frame)handPose(frame,input);
+  else {if(h.valid){if(grabState?.controller===h.proxy)releaseTile(h.proxy,true);if(trophyHold===h.proxy)releaseTrophy(true)}h.valid=false;h.pending=null;h.down=false;if(h.ray.object3D.visible)visible(h.ray,false);if(hand==="left")handWalk=false}
+ }
+ if(!gazeMode||!started||!roomReady){if(gazeDot.object3D.visible)visible(gazeDot,false);gazeTarget=null;return}
+ if(!gazeDot.object3D.visible)visible(gazeDot,true);
+ if(time-lastRayTime<100)return;lastRayTime=time;
+ const hit=rayHit(head);
+ if(hit!==gazeTarget){gazeTarget=hit;gazeSince=time;gazeLatched=false}
+ const elapsed=time-gazeSince;gazeDot.setAttribute("material","color",hit?(elapsed>900?"#52d19a":"#e6cc84"):"#fffdf7");
+ if(hit&&!gazeLatched&&elapsed>=1500){gazeLatched=true;
+  if(hit.hasAttribute("data-tile"))chooseTile(Number(hit.getAttribute("data-tile")));
+  else if(hit===trophyTarget||hit===tossHit)desktopTrophy();
+  else activateHit(hit);
+ }
+}
+function desktopTrophy(){
+ if(trophyHold===head){releaseTrophy(true);return}
+ if(!unlocked||!escaped)return;
+ grabTrophy(head);if(trophyHold===head){carriedByDesktop=true;info("Carrying trophy. Select DROP to release.")}
+}
+click(trophyTarget,()=>{if(!xrSession()||gazeMode)desktopTrophy()});click(tossHit,()=>{if(!xrSession()||gazeMode)desktopTrophy()});
+const dropBtn=button(0,-.761,.025,1.00,.12,"DROP TROPHY",()=>{if(trophyHold)releaseTrophy(true)},guideRoot,R,16);
+$("drop-trophy").onclick=()=>{if(trophyHold)releaseTrophy(true);else desktopTrophy()};
+
 // Thumbstick walking and comfortable snap turns. The head never bobs or auto-turns.
 function canWalk(x,z){
  if(!Number.isFinite(x)||!Number.isFinite(z))return false;
@@ -911,9 +996,9 @@ function stick(input){const a=input?.gamepad?.axes||[];return a.length>=4?[a[2]|
 function comfortToggle(){comfortMode=!comfortMode;$("comfort").textContent=comfortMode?"Movement: teleport":"Movement: walk";info(comfortMode?"Teleport-only mode.":"Walk and teleport enabled.");textPanel(comfortBtn,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT");textPanel(wristComfort,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT")}
 function updateMotion(time,dt){
  if(!started||!roomReady&&!qaMode||comfortMode||grabState||!$("intro").hidden){moveMode=0;localVelocity.set(0,0,0);return}
- const session=xrSession(),inputs=[...(session?.inputSources||[])],l=inputs.find(i=>i.handedness==="left"),r=inputs.find(i=>i.handedness==="right");
+ const session=xrSession(),inputs=[...(session?.inputSources||[])],l=inputs.find(i=>i.handedness==="left"&&!i.hand),r=inputs.find(i=>i.handedness==="right"&&!i.hand);
  let [x,y]=session?stick(l):[(keysDown.has("d")?1:0)-(keysDown.has("a")?1:0),(keysDown.has("s")?1:0)-(keysDown.has("w")?1:0)];
- let run=session?!!l?.gamepad?.buttons?.[3]?.pressed:keysDown.has("shift");
+ let run=session?!!l?.gamepad?.buttons?.[3]?.pressed:keysDown.has("shift");if(session&&handWalk&&performance.now()-handWalkSince>420&&!l){x=0;y=-.58;run=false}
  if(session){const [turn]=stick(r);if(Math.abs(turn)<.35)snapReady=true;else if(snapReady&&Math.abs(turn)>.75){snapReady=false;snapTurn(turn>0?-30:30);buzz(right,.13,40)}}
  const m=Math.hypot(x,y);if(m<.18){moveMode=0;localVelocity.set(0,0,0);return}
  if(m>1){x/=m;y/=m}const magnitude=Math.min(1,Math.max(0,(m-.18)/.82));
@@ -946,7 +1031,7 @@ const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
 function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
 function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
  const fallback=(s)=>{const offset=new T.Vector3(s*.28,-.48,.08).applyAxisAngle(new T.Vector3(0,1,0),euler.y);return [pos[0]+offset.x,pos[1]+offset.y,pos[2]+offset.z]};
- return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
+ return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&hasHand("left")&&handInputs.left.valid?handInputs.left.wrist.toArray():vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasHand("right")&&handInputs.right.valid?handInputs.right.wrist.toArray():vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
 function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=30&&a[1]>=-2&&a[1]<=6&&a[2]>=-30&&a[2]<=30}
 function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7&&(o.mode===undefined||[0,1,2].includes(o.mode))}
 function makeAvatar(n,initial){
@@ -989,7 +1074,7 @@ function networkStatus(message,count,id,room,peers=[]){
 function updateTimers(){for(let i=0;i<3;i++){const b=badgePanels[i],done=!!(mask&(1<<i));if(done){if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}textPanel(b.timer,challengeElapsed[i]?"DONE "+formatTime(challengeElapsed[i]):"DONE")}else if(challengeClock[i]){const remain=challengeLimit[i]-Math.floor((performance.now()-challengeClock[i])/1000);textPanel(b.timer,remain>=0?formatTime(remain):"+"+formatTime(-remain));b.timer.children[0].setAttribute("material","color",remain<0?R:N)}else textPanel(b.timer,formatTime(challengeLimit[i]))}}
 function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 function tick(time,dt){
- updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
+ updateHands(time);updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
  wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);
  for(const a of avatarMap.values()){
   const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
