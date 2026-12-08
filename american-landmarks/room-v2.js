@@ -1,7 +1,7 @@
 /* CEVAZ American Landmarks v2 — anonymous WebRTC mesh, no accounts or microphone. */
 window.startMuseumRoom=function(api){
- const raw=new URLSearchParams(location.search).get("room")||"cevaz-ll-pilot-26";
- const room=raw.toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40)||"cevaz-ll-pilot-26";
+ const raw=new URLSearchParams(location.search).get("room")||"heritage-ll-26-k9w4";
+ const room=raw.toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40)||"heritage-ll-26-k9w4";
  const prefix="cevaz-landmarks-v2-"+room+"-";
  const MAX=6, conns=new Map(), received=new Map();
  let peer=null,slot=0,ready=false,attempt=0,closed=false,retryTimer=null,scanTimer=null,sendTimer=null;
@@ -10,7 +10,7 @@ window.startMuseumRoom=function(api){
  function show(message){api.status(message,count()+1,slot,room)}
  function clearConnection(n,c){if(conns.get(n)!==c)return;conns.delete(n);received.delete(n);api.remove(n);if(ready)show("Online")}
  function send(c,data){if(c.open){try{c.send(data)}catch(e){console.warn("Museum peer send",e)}}}
- function packet(){return {v:2,type:"state",pose:api.pose(),mask:api.mask()&7,wave:api.wave()||0}}
+ function packet(){return {v:2,type:"state",pose:api.pose(),mask:api.mask()&15,wave:api.wave()||0}}
  function broadcast(){const data=packet();for(const c of conns.values())send(c,data)}
  function bind(c,n){
   if(n<1||n>MAX||n===slot||conns.has(n)){c.close();return}
@@ -18,7 +18,7 @@ window.startMuseumRoom=function(api){
   let timeout=setTimeout(()=>{if(!c.open){clearConnection(n,c);c.close()}},8500);
   c.on("open",()=>{clearTimeout(timeout);show("Online");send(c,packet())});
   c.on("data",d=>{
-   if(!d||d.v!==2||d.type!=="state"||!api.validPose(d.pose)||!Number.isInteger(d.mask)||d.mask<0||d.mask>7)return;
+   if(!d||d.v!==2||d.type!=="state"||!api.validPose(d.pose)||!Number.isInteger(d.mask)||d.mask<0||d.mask>15)return;
    received.set(n,Date.now());api.receive(n,d.pose,d.mask,Number.isFinite(d.wave)?d.wave:0);
   });
   const cleanup=()=>{clearTimeout(timeout);clearConnection(n,c)};
