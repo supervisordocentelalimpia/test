@@ -103,9 +103,18 @@ function sfx(kind){if(!audioCtx)return;
  else if(kind==="travel"){tone(330,.15,0,.055);tone(495,.15,.07,.04)}
  else tone(580,.11,0,.045,"triangle");
 }
-const chords=[[130.81,196,261.63,329.63],[110,164.81,220,261.63],[87.31,130.81,174.61,220],[98,146.83,196,246.94]];
+// Original lo-fi-inspired 72 BPM instrumental: Rhodes-like chords, bass and soft drums.
+const chords=[[130.81,164.81,196,246.94],[110,130.81,164.81,196],[87.31,110,130.81,164.81],[98,123.47,146.83,174.61]];
+let musicNoise=null;
+function drum(delay,vol,kick){if(!audioCtx||audioCtx.state!=="running")return;const t=audioCtx.currentTime+delay,g=audioCtx.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+(kick?.22:.095));g.connect(audioCtx.destination);
+ if(kick){const o=audioCtx.createOscillator();o.frequency.setValueAtTime(95,t);o.frequency.exponentialRampToValueAtTime(40,t+.16);o.connect(g);o.start(t);o.stop(t+.24)}
+ else{if(!musicNoise){musicNoise=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*.13),audioCtx.sampleRate);const a=musicNoise.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*(1-i/a.length)}const o=audioCtx.createBufferSource(),f=audioCtx.createBiquadFilter();f.type="lowpass";f.frequency.value=1350;o.buffer=musicNoise;o.connect(f);f.connect(g);o.start(t)}
+}
 function musicStep(){if(!musicOn||narrationActive||!audioCtx||audioCtx.state!=="running"||document.hidden&&!scene.is("vr-mode"))return;
- const c=chords[scoreIndex++%chords.length],zone=galleryIndex(worldPos(head)),vol=unlocked?.034:.018;c.forEach((f,i)=>tone(f,2.5,.15*i,vol,"sine"));tone(c[2]*[2,1.5,2.25,2][zone+1],.8,1.3,.016,"triangle");
+ const c=chords[scoreIndex++%chords.length],vol=unlocked?.021:.013,beat=60/72;
+ c.forEach((f,i)=>tone(f,2.9,i*.025,vol,"triangle"));
+ for(let j=0;j<4;j++){if(j===0||j===2){drum(j*beat,.027,true);tone(c[0]/2,.48,j*beat,.021,"sine")}else drum(j*beat,.012,false);drum((j+.54)*beat,.004,false)}
+ tone(c[2]*2,.55,beat*1.5,.008,"sine");tone(c[1]*2,.35,beat*3.2,.009,"sine")
 }
 function audioStatus(message){
  const dom=$("audio-status");if(dom)dom.textContent=message;
@@ -115,7 +124,7 @@ function audioStatus(message){
 function wakeAudio(){
  if(!audioCtx){try{audioCtx=new (window.AudioContext||window.webkitAudioContext)();audioCtx.addEventListener("statechange",()=>{if(audioCtx.state==="suspended"||audioCtx.state==="interrupted")audioStatus("Audio paused. Tap TEST SOUND to resume.")})}catch(e){return Promise.resolve(false)}}
  const resumed=audioCtx.state==="running"?Promise.resolve():audioCtx.resume();
- if(!musicTimer){musicTimer=setInterval(musicStep,3200)}
+ if(!musicTimer){musicTimer=setInterval(musicStep,3333)}
  return Promise.resolve(resumed).then(()=>audioCtx.state==="running").catch(()=>false);
 }
 function musicToggle(){wakeAudio();musicOn=!musicOn;$("music").textContent=musicOn?"Music: on":"Music: off";musicButtons.forEach(b=>textPanel(b,musicOn?"MUSIC ON":"MUSIC OFF"));if(musicOn)musicStep()}
@@ -290,7 +299,7 @@ function updateListener(){if(!audioCtx||audioCtx.state!=="running")return;const 
 function buzz(controller,strength=.32,ms=85){try{const session=scene.renderer?.xr?.getSession(),hand=controller===left?"left":"right",input=[...(session?.inputSources||[])].find(s=>s.handedness===hand),a=input?.gamepad?.hapticActuators?.[0];if(a?.pulse)Promise.resolve(a.pulse(strength,ms)).catch(()=>{})}catch(e){}}
 function bothBuzz(strength=.45,ms=120){buzz(left,strength,ms);buzz(right,strength,ms)}
 function travel(x,z){
- if(grabState)releaseTile(grabState.controller,true);if(trophyHold)releaseTrophy();
+ if(grabState)releaseTile(grabState.controller,true);if(trophyHold)releaseTrophy(true);
  const camera=worldPos(head),root=worldPos(rig);
  rig.object3D.position.x+=x-camera.x;rig.object3D.position.z+=z-camera.z;moveMode=0;localVelocity.set(0,0,0);guideSignature="";sfx("travel");if(roomNet)roomNet.broadcast();
 }
@@ -418,22 +427,40 @@ function room(d,i){
  label(0,.36,1.12,2.3,.33,"DEDICATED "+d.year,base,N,W,21);
  const model=group(0,.71,0,base);model.setAttribute("scale",i===1?"1.35 1.62 1.35":i===0?"1.27 1.43 1.27":"1.08 1.44 1.08");
  if(i===0){
-  box(0,.19,0,1.0,.38,1,STONE,model);box(0,.47,0,.7,.20,.72,STONE,model);
-  cone(0,1.02,0,.40,.23,.9,"#609a84",model,12);
-  ball(0,1.59,0,.20,"#609a84",model,"1 1.12 .93");
-  box(-.29,1.20,.05,.18,.58,.17,"#609a84",model,"0 0 -22");
-  box(.30,1.64,0,.16,.84,.16,"#609a84",model,"0 0 -24");
-  cyl(.48,2.08,0,.075,.22,G,model);ball(.48,2.26,0,.11,"#f6b943",model,".65 1.45 .65");box(-.29,1.06,.22,.29,.40,.09,"#609a84",model,"0 0 -12");
-  for(let k=0;k<7;k++){let a=(k-3)*.46;cone(Math.sin(a)*.25,1.72+Math.cos(a)*.12,0,.04,0,.26,"#609a84",model,5,p(0,0,-a*57.3))}
+  const bronze="#74a698",shade="#477e70",light="#93b9a5";
+  // Architectural pedestal, original low-poly interpretation.
+  box(0,.10,0,1.23,.2,1.15,STONE,model);box(0,.34,0,1.05,.30,.99,"#d4c8b2",model);box(0,.58,0,.90,.18,.88,STONE,model);box(0,.72,0,.72,.13,.72,"#c6bbab",model);
+  const robe=group(0,.76,0,model);const profile=[[.38,0],[.36,.12],[.32,.32],[.27,.56],[.24,.82],[.18,1.02]];
+  const mesh=new T.Mesh(new T.LatheGeometry(profile.map(v=>new T.Vector2(...v)),24),new T.MeshStandardMaterial({color:bronze,roughness:.73,metalness:.16}));
+  robe.setObject3D("mesh",mesh);
+  for(let k=0;k<11;k++){const a=k*Math.PI*2/11;const e=group(Math.sin(a)*.23,.18,Math.cos(a)*.23,robe);e.object3D.rotation.y=a;box(0,.35,.04,.035,.90,.035,k%2?shade:light,e,"0 0 "+(k%2?10:-10))}
+  ball(0,1.78,0,.205,bronze,model,".9 1.13 .90");ball(0,1.71,.16,.055,shade,model,".7 1.2 1");
+  box(0,1.56,0,.19,.18,.19,bronze,model);cyl(0,1.91,0,.22,.10,shade,model,.22,24);
+  for(let k=0;k<7;k++){const a=(k-3)*.46;cone(Math.sin(a)*.27,1.98+Math.cos(a)*.10,0,.045,0,.27,light,model,5,p(0,0,-a*57.3))}
+  // Tablet, draped left arm, raised right arm and torch.
+  box(-.28,1.36,.05,.20,.60,.19,bronze,model,"-8 0 -23");box(-.28,1.27,.23,.33,.45,.075,shade,model,"0 0 -12");
+  box(.24,1.54,0,.19,.64,.18,bronze,model,"0 0 -31");box(.47,1.98,0,.14,.55,.14,bronze,model,"0 0 -12");ball(.51,2.22,0,.095,bronze,model);
+  cyl(.51,2.39,0,.058,.27,G,model,.08,16);cyl(.51,2.52,0,.12,.065,G,model,.12,20);cone(.51,2.65,0,.12,0,.24,"#e5aa37",model,12,"0 0 -12");
  } else if(i===1){
-  box(0,.06,0,1.32,.12,1.32,STONE,model);cyl(0,1.16,0,.46,2.1,STONE,model,.29,4,"0 45 0");cone(0,2.37,0,.29,0,.32,STONE,model,4,"0 45 0");
+  // Square obelisk with stone courses, tapered shaft and pyramidion.
+  for(let n=0;n<3;n++)box(0,.035+n*.07,0,1.42-n*.16,.07,1.42-n*.16,n===0?"#b9b2a4":STONE,model);
+  const shaft=group(0,1.29,0,model);
+  shaft.setObject3D("mesh",new T.Mesh(new T.CylinderGeometry(.27,.46,2.30,4,1),new T.MeshStandardMaterial({color:"#e1dbcf",roughness:.82})));
+  shaft.object3D.rotation.y=Math.PI/4;
+  const cap=group(0,2.61,0,model);cap.setObject3D("mesh",new T.Mesh(new T.ConeGeometry(.27,.34,4),new T.MeshStandardMaterial({color:"#f5f2e7",roughness:.82})));cap.object3D.rotation.y=Math.PI/4;
+  for(let j=0;j<12;j++){let y=.22+j*.18,r=.46-(y-.14)/2.30*.19;const w=Math.SQRT2*r;box(0,y,0,w+.006,.008,w+.006,j===4?"#c4b9a3":"#d5ccbd",model)}
+  for(let j=0;j<4;j++){const a=j*Math.PI/2;const pole=group(Math.sin(a)*.76,.06,Math.cos(a)*.76,model);cyl(0,.37,0,.016,.70,G,pole,.016,8);flag(.10,.65,0,pole,"0 0 0").setAttribute("scale",".15 .15 .15")}
  } else{
-  box(0,.1,0,2.5,.2,1.7,STONE,model);box(0,.24,0,2.28,.10,1.53,STONE,model);box(0,.35,0,2.12,.12,1.41,STONE,model);
-  box(0,1.13,-.58,2.0,1.39,.14,STONE,model);
-  for(let x of [-.89,-.62,.62,.89])cyl(x,1.08,.53,.10,1.35,STONE,model);
-  box(0,1.79,0,2.20,.16,1.52,STONE,model);box(0,1.94,0,2.39,.15,1.63,STONE,model);
-  box(0,.70,-.16,.63,.43,.49,"#aaa794",model);box(0,1.10,-.20,.40,.50,.29,W,model);ball(0,1.45,-.20,.16,W,model);
-  for(let x of [-.15,.15]){box(x,.84,.02,.16,.16,.43,W,model);box(x,.59,.19,.16,.35,.16,W,model);box(x*1.6,1.03,.01,.13,.15,.39,W,model)}
+  // Neoclassical temple facade with eight fluted columns and a seated figure.
+  for(let j=0;j<4;j++)box(0,.065+j*.11,0,2.78-j*.16,.11,1.98-j*.14,j%2?"#d8d0bf":STONE,model);
+  box(0,1.12,-.72,2.15,1.45,.13,STONE,model);box(0,1.12,0,.14,1.45,1.45,"#e8e0d0",model);
+  for(let j=0;j<8;j++){let x=(j-3.5)*.286;const c=group(x,0,.69,model);box(0,.48,0,.21,.10,.21,"#f2ebdc",c);cyl(0,1.10,0,.083,1.16,STONE,c,.077,16);box(0,1.72,0,.21,.11,.21,"#f4ecda",c);
+   for(let k=0;k<6;k++){let a=k*Math.PI/3;box(Math.sin(a)*.078,1.10,Math.cos(a)*.078,.012,1.02,.012,"#bfb7a6",c)}
+  }
+  box(0,1.83,0,2.32,.17,1.56,STONE,model);box(0,1.98,0,2.48,.15,1.72,"#f0e7d2",model);box(0,2.10,0,2.34,.09,1.65,"#d2c7ac",model);
+  const statue=group(0,.44,-.25,model);box(0,.22,-.12,.73,.44,.58,"#c4bcae",statue);box(0,.63,-.35,.68,.53,.15,STONE,statue);
+  ball(0,.69,-.14,.24,"#eee7dc",statue,".85 1.25 .66");ball(0,1.03,-.12,.145,"#eee7dc",statue,".86 1.15 .86");ball(0,.97,-.018,.063,"#bfb6aa",statue,"1 .75 .72");
+  for(let side of [-1,1]){box(side*.14,.45,.12,.18,.19,.40,"#e7ded1",statue);box(side*.14,.23,.29,.15,.29,.17,"#e8dfd4",statue);box(side*.14,.10,.35,.16,.09,.27,STONE,statue);box(side*.29,.62,.03,.15,.16,.40,STONE,statue);ball(side*.29,.60,.23,.075,STONE,statue)}
  }
  // Photo beside the scale model, above its caption.
  photo(2.25,2.0,-10.47,i===2?2.9:1.47,i===2?2.175:2.18,i,g);
@@ -607,11 +634,19 @@ visible(escapeGate,false);
 const vault=group(0,0,0);box(0,-.14,12.25,9.5,.26,6.15,I,vault);box(0,4.15,12.25,9.5,.16,6.15,NAVY,vault);
 box(-4.75,2.0,12.25,.2,4,6.15,"#273591",vault);box(4.75,2,12.25,.2,4,6.15,"#273591",vault);box(0,2,15.32,9.5,4,.2,NAVY,vault);
 for(let x of [-3.9,3.9])flag(x,2.35,15.18,vault,"0 180 0");
+function makeTrophy(parent,scale=1){
+ const g=group(0,0,0,parent);g.setAttribute("scale",p(scale,scale,scale));
+ const gold=new T.MeshStandardMaterial({color:"#eac262",roughness:.29,metalness:.50}),goldLight=new T.MeshStandardMaterial({color:"#ffe4a1",roughness:.24,metalness:.35}),dark=new T.MeshStandardMaterial({color:"#20263e",roughness:.52,metalness:.14});
+ function shape(points,mat){const e=group(0,0,0,g);e.setObject3D("mesh",new T.Mesh(new T.LatheGeometry(points.map(v=>new T.Vector2(...v)),32),mat));return e}
+ shape([[0,0],[.38,0],[.40,.08],[.35,.13],[.35,.22],[.30,.25],[0,.25]],dark);
+ shape([[0,.24],[.30,.24],[.32,.28],[.22,.32],[.16,.40],[.09,.51],[.10,.57],[.24,.60],[.31,.68],[.36,.79],[.43,.95],[.46,1.10],[.47,1.15],[.41,1.15],[.40,1.08],[.36,.93],[.30,.78],[.22,.68],[.08,.63],[0,.63]],gold);
+ shape([[.42,1.10],[.49,1.12],[.49,1.16],[.43,1.18],[.41,1.15]],goldLight);
+ for(const side of [-1,1]){const h=group(side*.46,.87,0,g);const mesh=new T.Mesh(new T.TorusGeometry(.24,.042,10,32),goldLight);mesh.scale.set(.68,1.16,.82);h.setObject3D("mesh",mesh)}
+ const band=label(0,.15,.39,.48,.12,"HERITAGE",g,NAVY,G,10);star(0,.86,.42,.15,"#fff1b9",g);
+ return g
+}
 const stage=group(0,0,13.8,vault);cyl(0,.23,0,1.6,.46,N,stage,1.6,32);cyl(0,.49,0,1.49,.08,G,stage,1.49,32);
-const cup=group(0,.57,0,stage);box(0,.08,0,.8,.16,.8,NAVY,cup);box(0,.18,0,.54,.08,.54,G,cup);cyl(0,.40,0,.13,.40,G,cup);
-cone(0,.81,0,.23,.49,.53,G,cup,24);cyl(0,1.10,0,.50,.08,"#f7d890",cup,.50,24);cyl(0,1.13,0,.43,.025,"#6e4e16",cup,.43,24);
-for(let side of [-1,1])el("a-torus",{position:p(side*.46,.91,0),radius:.24,radiusTubular:.035,segmentsRadial:10,segmentsTubular:18,color:G},cup);
-cup.setAttribute("animation__spin",{property:"rotation",to:"0 360 0",loop:true,dur:16000,easing:"linear"});
+const cup=makeTrophy(stage,1.24);cup.setAttribute("position","0 .55 0");cup.setAttribute("animation__spin",{property:"rotation",to:"0 360 0",loop:true,dur:22000,easing:"linear"});
 const celebration=group(0,2.57,15.16,vault,"0 180 0");label(0,0,0,6.2,1.2,"MISSION COMPLETE!\nAmerican Heritage Explorers",celebration,N,W,29);
 txt(0,-.87,.035,5.6,"You restored the exhibits, unlocked the archive, and escaped together.",W,celebration,42);
 const stars=group(0,0,13.5,vault);
@@ -783,28 +818,64 @@ function updateReward(time,cam){
  rewardFX.object3D.position.copy(from).lerp(target,t);rewardFX.object3D.position.y+=Math.sin(Math.PI*t)*.7;rewardFX.object3D.lookAt(cam);
  if(t===1){visible(rewardFX,false);rewardFlight=null;wristForcedUntil=Date.now()+1800}
 }
-// Grab a miniature of the team trophy. The central trophy stays on its pedestal.
-const trophyHand=group(0,0,0);trophyHand.setAttribute("scale","0.24 0.24 0.24");
-box(0,0,0,.74,.15,.74,NAVY,trophyHand);cyl(0,.28,0,.13,.45,G,trophyHand);
-cone(0,.72,0,.23,.49,.53,G,trophyHand,24);cyl(0,1,0,.5,.08,"#f7d890",trophyHand,.50,24);
-for(let side of [-1,1])el("a-torus",{position:p(side*.46,.81,0),radius:.24,radiusTubular:.035,segmentsRadial:10,segmentsTubular:18,color:G},trophyHand);
-visible(trophyHand,false);
+// A small shared trophy can be held, tossed and caught inside the reward room.
+// Simplified, bounded physics; all movement is visual and non-damaging.
+const trophyHand=makeTrophy(world,.37);visible(trophyHand,false);
 const trophyTarget=box(0,1.30,13.8,1.4,1.7,1.4,G);
 trophyTarget.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});
 trophyTarget.setAttribute("data-interactive","true");trophyTarget.setAttribute("data-trophy","true");trophyTarget.classList.add("hit");visible(trophyTarget,false);
-const holdSign=group(0,1.95,13.10);label(0,0,0,2.4,.35,"HOLD TRIGGER TO LIFT",holdSign,NAVY,W,23);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
-function grabTrophy(controller){if(!unlocked||!at(0,13.8,3.1)||trophyHold||grabState)return;trophyHold=controller;visible(trophyHand,true);buzz(controller,.55,140);sfx("good");info("HERITAGE EXPLORER | Trophy earned!")}
-function releaseTrophy(){if(!trophyHold)return;trophyHold=null;visible(trophyHand,false);suppressClickUntil=performance.now()+220}
-function updateTrophy(){if(!trophyHold)return;const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion());const hand=worldPos(trophyHold);trophyHand.object3D.position.copy(hand.add(new T.Vector3(0,0,-.14).applyQuaternion(q)));trophyHand.object3D.quaternion.copy(q)}
+const tossHit=box(0,.25,0,.42,.56,.42,G,trophyHand);tossHit.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});tossHit.setAttribute("data-interactive","true");tossHit.setAttribute("data-trophy","true");visible(trophyHand,false);
+const holdSign=group(0,2.28,13.1);label(0,0,0,3.25,.45,"HOLD • PASS • CATCH",holdSign,NAVY,W,22);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
+let trophyState=null,trophySeq=0,prevHand=null,throwVelocity=new T.Vector3();
+function trophyPacket(){return trophyState?{...trophyState,p:[...trophyState.p],v:[...trophyState.v]}:null}
+function validTrophy(t){return t&&typeof t.author==="string"&&t.author.length<=20&&Number.isSafeInteger(t.rev)&&t.rev>=0&&Number.isSafeInteger(t.seq)&&t.seq>=0&&["held","flight","rest"].includes(t.mode)&&Array.isArray(t.p)&&t.p.length===3&&t.p.every(Number.isFinite)&&Math.abs(t.p[0])<=4.6&&t.p[1]>=0&&t.p[1]<=4.3&&t.p[2]>=10.3&&t.p[2]<=15.1&&Array.isArray(t.v)&&t.v.length===3&&t.v.every(x=>Number.isFinite(x)&&Math.abs(x)<=8)}
+function receiveTrophy(n,t){
+ if(!unlocked||!validTrophy(t))return;
+ const old=trophyState,newer=!old||t.rev>old.rev||t.rev===old.rev&&(t.author>old.author||t.author===old.author&&t.seq>old.seq);
+ if(!newer)return;if(trophyHold){trophyHold=null;prevHand=null;suppressClickUntil=performance.now()+220}
+ trophyState={...t,p:[...t.p],v:[...t.v]};visible(trophyHand,true);
+}
+function grabTrophy(controller){
+ if(!unlocked||!escaped||trophyHold||grabState)return;
+ const pos=worldPos(controller);if(pos.z<10.3||Math.abs(pos.x)>4.5)return;
+ trophyHold=controller;prevHand=null;throwVelocity.set(0,0,0);trophySeq=0;
+ trophyState={rev:(trophyState?.rev||0)+1,author:puzzleAuthor,seq:0,mode:"held",p:[pos.x,Math.max(.05,Math.min(3.7,pos.y)),pos.z],v:[0,0,0]};
+ visible(trophyHand,true);buzz(controller,.55,140);sfx("good");info("Hold the trophy. Release to pass.");if(roomNet)roomNet.broadcast()
+}
+function releaseTrophy(cancel=false){
+ if(!trophyHold)return;const controller=trophyHold;trophyHold=null;prevHand=null;suppressClickUntil=performance.now()+220;
+ if(!trophyState||trophyState.author!==puzzleAuthor)return;
+ const v=cancel?new T.Vector3():throwVelocity.clone();if(v.length()>5.2)v.setLength(5.2);
+ trophyState.mode="flight";trophyState.v=v.toArray();trophyState.seq=++trophySeq;buzz(controller,.2,55);if(roomNet)roomNet.broadcast()
+}
+function updateTrophy(dt){
+ if(!trophyState)return;
+ const seconds=Math.min(.05,Math.max(.001,(dt||16)/1000));
+ if(trophyState.author===puzzleAuthor){
+  if(trophyHold){const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion()),hand=worldPos(trophyHold).add(new T.Vector3(0,0,-.17).applyQuaternion(q));hand.x=Math.max(-4.36,Math.min(4.36,hand.x));hand.y=Math.max(.07,Math.min(3.7,hand.y));hand.z=Math.max(10.45,Math.min(14.9,hand.z));
+   if(prevHand){const instant=hand.clone().sub(prevHand).divideScalar(seconds);if(instant.length()<15)throwVelocity.lerp(instant,.35)}prevHand=hand.clone();
+   trophyState.p=hand.toArray();trophyState.seq=++trophySeq;trophyHand.object3D.quaternion.copy(q)
+  }else if(trophyState.mode==="flight"){
+   const pos=new T.Vector3(...trophyState.p),v=new T.Vector3(...trophyState.v);v.y-=5.7*seconds;pos.addScaledVector(v,seconds);
+   if(pos.y<.09){pos.y=.09;v.y=Math.abs(v.y)*.35;v.x*=.65;v.z*=.65}
+   if(Math.abs(pos.x)>4.2){pos.x=Math.sign(pos.x)*4.2;v.x*=-.45}
+   if(pos.z<10.45||pos.z>14.9){pos.z=Math.max(10.45,Math.min(14.9,pos.z));v.z*=-.45}
+   if(pos.y>3.7){pos.y=3.7;v.y=-Math.abs(v.y)*.45}
+   if(pos.y<=.10&&v.length()<.20){trophyState.mode="rest";v.set(0,0,0)}
+   trophyState.p=pos.toArray();trophyState.v=v.toArray();trophyState.seq=++trophySeq;
+  }
+ }
+ if(trophyState.mode!=="held"||trophyState.author!==puzzleAuthor)trophyHand.object3D.rotation.y+=seconds*(trophyState.mode==="flight"?3.4:.35);
+ trophyHand.object3D.position.lerp(new T.Vector3(...trophyState.p),trophyHold?1:.38);
+}
 for(const controller of [left,right]){
  controller.addEventListener("triggerdown",()=>{if(!xrSession())return;const hit=getHit(controller);if(!hit)return;wakeAudio();
   if(hit.hasAttribute("data-tile"))grabTile(controller,Number(hit.getAttribute("data-tile")));
-  else if(hit===trophyTarget)grabTrophy(controller)
+  else if(hit===trophyTarget||hit===tossHit)grabTrophy(controller)
  });
  controller.addEventListener("triggerup",()=>{if(grabState?.controller===controller)releaseTile(controller);if(trophyHold===controller)releaseTrophy()});
- controller.addEventListener("controllerdisconnected",()=>{if(grabState?.controller===controller)releaseTile(controller,true);if(trophyHold===controller)releaseTrophy()});
+ controller.addEventListener("controllerdisconnected",()=>{if(grabState?.controller===controller)releaseTile(controller,true);if(trophyHold===controller)releaseTrophy(true)});
 }
-
 // Thumbstick walking and comfortable snap turns. The head never bobs or auto-turns.
 function canWalk(x,z){
  if(!Number.isFinite(x)||!Number.isFinite(z))return false;
@@ -895,7 +966,7 @@ function updateTimers(){for(let i=0;i<3;i++){const b=badgePanels[i],done=!!(mask
 function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 function tick(time,dt){
  updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
- wristUpdate(cam);dragTile();updateTrophy();updateReward(time,cam);
+ wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);
  for(const a of avatarMap.values()){
   const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
   a.hands.forEach((hand,i)=>{let t=new T.Vector3(...(i===0?q.l:q.r)).sub(root.position);
@@ -953,7 +1024,7 @@ $("reconnect").onclick=()=>roomNet&&roomNet.retry();
 $("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (letters and numbers).");if(room&&/^[a-z0-9-]{3,40}$/i.test(room)){const u=new URL(location.href);u.searchParams.set("room",room.toLowerCase());location.href=u.toString()}};
 $("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
 scene.addEventListener("enter-vr",()=>{if(!xrSession())return;start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);visible(guideRoot,false);refreshGuide(true)});
-scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy();document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
+scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy(true);document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
 function readyForXR(){if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok;$("xr-status").textContent=ok?"Immersive VR supported. Enter when ready.":"Flat preview only on this device."}).catch(()=>$("xr-status").textContent="Unable to verify immersive VR.");else $("xr-status").textContent="Flat preview only. Use Meta Quest Browser for VR."}
 if(scene.hasLoaded)readyForXR();else scene.addEventListener("loaded",readyForXR,{once:true});
 $("vr2").onclick=enterImmersive;
