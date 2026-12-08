@@ -29,7 +29,7 @@ const buffers=new Map(),loading=new Map(),voicePanels=[],audioPanels=[];
 try{savedVoice=localStorage.getItem("heritage-voice-v3")||""}catch(e){}
 
 const avatarMap=new Map(),badgePanels=[],nearControls=[],statuses=[],audioButtons=[],musicButtons=[],doorParts=[],answerPanels=[],digitBoards=[];
-let guideUI=null,guideEnabled=true,lastMessage="",messageUntil=0,guideSignature="",wristForcedUntil=0,suppressClickUntil=0;
+let guideUI=null,guideEnabled=true,lastMessage="",messageUntil=0,guideSignature="",wristForcedUntil=0,suppressClickUntil=0,grabState=null,trophyHold=null,activePanner=null;
 const POS=[[ -6,0,90],[0,-6,0],[6,0,-90]], plaza=[0,3.7], keypad=[-3.15,7.22], exitSpot=[0,11.5];
 function spot(i,x,z){const a=POS[i],r=a[2]*Math.PI/180;return [a[0]+x*Math.cos(r)+z*Math.sin(r),a[1]-x*Math.sin(r)+z*Math.cos(r)]}
 function localSpot(i,pos){const a=POS[i],r=-a[2]*Math.PI/180,x=pos.x-a[0],z=pos.z-a[1];return [x*Math.cos(r)+z*Math.sin(r),-x*Math.sin(r)+z*Math.cos(r)]}
@@ -56,7 +56,7 @@ function visible(e,v){
 }
 function click(e,fn){
  e.setAttribute("data-interactive","true");e.classList.add("hit");let last=0;
- e.addEventListener("click",ev=>{const now=performance.now();if(now<suppressClickUntil||now-last<180)return;last=now;for(let obj=e.object3D;obj;obj=obj.parent){if(!obj.visible)return}wakeAudio();fn(ev)});
+ e.addEventListener("click",ev=>{const now=performance.now();if(grabState||trophyHold||now<suppressClickUntil||now-last<180)return;last=now;for(let obj=e.object3D;obj;obj=obj.parent){if(!obj.visible)return}wakeAudio();fn(ev)});
  return e;
 }
 function button(x,y,z,w,h,value,fn,par=world,bg=B,wrap=22){
@@ -86,7 +86,7 @@ function sfx(kind){if(!audioCtx)return;
 }
 const chords=[[130.81,196,261.63,329.63],[110,164.81,220,261.63],[87.31,130.81,174.61,220],[98,146.83,196,246.94]];
 function musicStep(){if(!musicOn||narrationActive||!audioCtx||audioCtx.state!=="running"||document.hidden&&!scene.is("vr-mode"))return;
- const c=chords[scoreIndex++%chords.length];c.forEach((f,i)=>tone(f,2.5,.15*i,.023,"sine"));tone(c[2]*2,.8,1.3,.021,"triangle");
+ const c=chords[scoreIndex++%chords.length],zone=galleryIndex(worldPos(head)),vol=unlocked?.034:.018;c.forEach((f,i)=>tone(f,2.5,.15*i,vol,"sine"));tone(c[2]*[2,1.5,2.25,2][zone+1],.8,1.3,.016,"triangle");
 }
 function audioStatus(message){
  const dom=$("audio-status");if(dom)dom.textContent=message;
@@ -111,7 +111,7 @@ function prefetch(){
  for(const cue of (v.kind==="neural"?Object.keys(voiceLines):legacyCues))getBuffer(v.id,cue).catch(()=>{});
 }
 function stopNarration(){
- voiceRun++;narrationActive=false;
+ voiceRun++;narrationActive=false;if(activePanner){try{activePanner.disconnect()}catch(e){}activePanner=null}
  if(activeSource){try{activeSource.stop()}catch(e){}activeSource=null}
  if(activeAudio){activeAudio.pause();activeAudio=null}
  if("speechSynthesis" in window)try{speechSynthesis.cancel()}catch(e){}
@@ -199,7 +199,7 @@ async function recordedPlay(cue,run,v,allowFallback=true){
    const buffer=await getBuffer(id,cue);if(run!==voiceRun)return;
    if(audioCtx.state!=="running")throw Error("Audio context suspended");
    const source=audioCtx.createBufferSource(),gain=audioCtx.createGain();source.buffer=buffer;gain.gain.value=voiceVolume;
-   source.connect(gain);gain.connect(audioCtx.destination);activeSource=source;
+   source.connect(gain);const loc=voiceLocation(cue);if(loc){activePanner=makePanner(loc);gain.connect(activePanner);activePanner.connect(audioCtx.destination);updateListener()}else gain.connect(audioCtx.destination);activeSource=source;
    source.onended=()=>finishVoice(run,"Narration finished | "+name);source.start();
    audioStatus("Playing "+name+" | "+(v.kind==="neural"?"Neural US":"US recording"));return
   }catch(e){console.warn("Museum narration Web Audio:",e)}
@@ -262,7 +262,16 @@ function pad(x,z,name,kind=B,allowed=()=>true){
  stops.push({x,z,name,allowed});return g;
 }
 function worldPos(e){return e.object3D.getWorldPosition(new T.Vector3())}
+function voiceLocation(cue){let i=["liberty","washington","lincoln"].indexOf(cue);if(i<0)return null;const [x,z]=spot(i,0,-6.15);return [x,1.9,z]}
+function makePanner(loc){const pan=audioCtx.createPanner();pan.panningModel="HRTF";pan.distanceModel="inverse";pan.refDistance=2.1;pan.rolloffFactor=.55;pan.maxDistance=30;pan.positionX.value=loc[0];pan.positionY.value=loc[1];pan.positionZ.value=loc[2];return pan}
+function updateListener(){if(!audioCtx||audioCtx.state!=="running")return;const l=audioCtx.listener,h=worldPos(head),q=head.object3D.getWorldQuaternion(new T.Quaternion()),front=new T.Vector3(0,0,-1).applyQuaternion(q),up=new T.Vector3(0,1,0).applyQuaternion(q);
+ if(l.positionX){l.positionX.value=h.x;l.positionY.value=h.y;l.positionZ.value=h.z;l.forwardX.value=front.x;l.forwardY.value=front.y;l.forwardZ.value=front.z;l.upX.value=up.x;l.upY.value=up.y;l.upZ.value=up.z}
+ else{l.setPosition(h.x,h.y,h.z);l.setOrientation(front.x,front.y,front.z,up.x,up.y,up.z)}
+}
+function buzz(controller,strength=.32,ms=85){try{const session=scene.renderer?.xr?.getSession(),hand=controller===left?"left":"right",input=[...(session?.inputSources||[])].find(s=>s.handedness===hand),a=input?.gamepad?.hapticActuators?.[0];if(a?.pulse)Promise.resolve(a.pulse(strength,ms)).catch(()=>{})}catch(e){}}
+function bothBuzz(strength=.45,ms=120){buzz(left,strength,ms);buzz(right,strength,ms)}
 function travel(x,z){
+ if(grabState)releaseTile(grabState.controller,true);if(trophyHold)releaseTrophy();
  const local=head.object3D.position;
  const dx=scene.is("vr-mode")?local.x:0,dz=scene.is("vr-mode")?local.z:0;
  rig.object3D.position.set(x-dx,0,z-dz);guideSignature="";sfx("travel");if(roomNet)roomNet.broadcast();
@@ -450,11 +459,11 @@ function openChallenge(i){
  else textPanel(b.feedback,i===0?"Hold a tile. Drag. Release to swap.":i===1?"Identify the president.":"Listen. Identify the speech.");
  info(i===0?"Match all six pieces to the reference photo.":i===1?"Choose the correct person to earn a digit.":"Play or read the clue, then choose the speech.");
 }
-function closeChallenge(i){visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true);guideSignature=""}
+function closeChallenge(i){if(i===0&&grabState)releaseTile(grabState.controller,true);visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true);guideSignature=""}
 // A genuine 2-column x 3-row picture puzzle. Each tile has its own UV crop.
 // Use the same source photo on the reference wall and the canvas tiles.
 const pg=badgePanels[0].challenge, order=[4,0,3,5,1,2], tiles=[],textures=[],tileSizeW=.64,tileSizeH=.64;
-let selected=-1;
+let selected=-1,revision={clock:0,author:""},puzzleAuthor=Math.random().toString(36).slice(2,11),remoteHeld=new Map();
 txt(0,.99,.05,4.1,"RESTORE THE PHOTOGRAPH",W,pg,27);
 txt(-1.19,.56,.05,1.45,"Hold. Drag. Release.",W,pg,18);
 const refW=1.03,refH=1.55;
@@ -473,19 +482,34 @@ cropTiles();art[0].update.push(cropTiles);
 for(let i=0;i<6;i++){
  const x=.22+(i%2)*.69,y=.51-Math.floor(i/2)*.69;
  const g=group(x,y,.09,pg);const bg=box(0,0,-.028,tileSizeW+.045,tileSizeH+.045,.04,G,g);
- const im=imagePlane(0,0,.025,tileSizeW,tileSizeH,textures[order[i]],g);tiles.push({im,bg});
- click(im,()=>chooseTile(i));
+ const im=imagePlane(0,0,.025,tileSizeW,tileSizeH,textures[order[i]],g);tiles.push({im,bg,x,y});im.setAttribute("data-tile",String(i));
+ click(im,()=>{if(!scene.is("vr-mode"))chooseTile(i)});
 }
-function renderTiles(){tiles.forEach((t,i)=>{t.im.getObject3D("mesh").material.map=textures[order[i]];t.im.getObject3D("mesh").material.needsUpdate=true;t.bg.setAttribute("color",selected===i?"#3080e3":G)})}
-function chooseTile(i){
- if(selected===i){selected=-1;renderTiles();textPanel(badgePanels[0].feedback,"Select any tile to begin.");return}
- if(selected<0){selected=i;renderTiles();textPanel(badgePanels[0].feedback,"Piece selected. Choose a second piece.");return}
- [order[selected],order[i]]=[order[i],order[selected]];selected=-1;renderTiles();sfx("tap");
+function renderTiles(){tiles.forEach((t,i)=>{const mesh=t.im.getObject3D("mesh");mesh.material.map=textures[order[i]];mesh.material.needsUpdate=true;mesh.visible=!(grabState&&grabState.from===i);t.bg.setAttribute("color",(selected===i||grabState?.from===i)?"#3080e3":order[i]===i?"#16805f":G)})}
+function localPuzzle(){return {order:[...order],clock:revision.clock,author:revision.author,hold:grabState?{piece:order[grabState.from],x:grabState.x,y:grabState.y}:null}}
+function validPuzzle(d){return d&&Array.isArray(d.order)&&d.order.length===6&&d.order.every(v=>Number.isInteger(v)&&v>=0&&v<6)&&new Set(d.order).size===6&&Number.isSafeInteger(d.clock)&&d.clock>=0&&typeof d.author==="string"&&d.author.length<=20}
+function newerPuzzle(d){return d.clock>revision.clock||d.clock===revision.clock&&d.author>revision.author}
+function revisePuzzle(){revision={clock:revision.clock+1,author:puzzleAuthor};if(roomNet)roomNet.broadcast()}
+function acceptPuzzle(n,d){if(!validPuzzle(d))return;
+ if(!(mask&1)&&newerPuzzle(d)){if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,...d.order);revision={clock:d.clock,author:d.author};selected=-1;renderTiles();if(order.every((v,i)=>v===i))complete(0)}
+ const h=d.hold;if(h&&Number.isInteger(h.piece)&&h.piece>=0&&h.piece<6&&Number.isFinite(h.x)&&Number.isFinite(h.y)&&Math.abs(h.x)<2.4&&Math.abs(h.y)<2.0&&!(mask&1)){
+  let ghost=remoteHeld.get(n);if(!ghost){ghost=imagePlane(0,0,.205,.65,.65,textures[h.piece],pg);remoteHeld.set(n,ghost)}
+  ghost.getObject3D("mesh").material.map=textures[h.piece];ghost.object3D.position.set(h.x,h.y,.205);
+ }else{const g=remoteHeld.get(n);if(g){g.remove();remoteHeld.delete(n)}}
+}
+function swapTiles(a,b){if(mask&1||a===b)return;[order[a],order[b]]=[order[b],order[a]];selected=-1;renderTiles();revisePuzzle();sfx("tap");
  const matched=order.filter((x,j)=>x===j).length;
- if(matched===6)complete(0);
- else textPanel(badgePanels[0].feedback,matched+" / 6 pieces in place. Keep swapping.");
-}
-button(1.62,.53,.05,.88,.37,"RESET",()=>{order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();if(!(mask&1))textPanel(badgePanels[0].feedback,"Select two tiles to swap.")},pg,N,12);
+ if(matched===6)complete(0);else textPanel(badgePanels[0].feedback,matched+" / 6 pieces in place.")}
+function chooseTile(i){if(mask&1)return;if(selected===i){selected=-1;renderTiles();return}if(selected<0){selected=i;renderTiles();textPanel(badgePanels[0].feedback,"Piece selected. Choose a second piece.");return}const first=selected;selected=-1;swapTiles(first,i)}
+button(1.62,.53,.05,.88,.37,"RESET",()=>{if(mask&1)return;if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();revisePuzzle();textPanel(badgePanels[0].feedback,"Hold. Drag. Release.")},pg,N,12);
+const grabGhost=imagePlane(0,0,.26,.67,.67,textures[0],pg);visible(grabGhost,false);
+function getHit(controller){const rc=controller.components?.raycaster;if(!rc)return null;for(const e of (rc.intersectedEls||[])){if(e.classList?.contains("hit"))return e}return null}
+function grabTile(controller,i){if(grabState||mask&1||!nearExhibit(0)||!pg.object3D.visible)return false;const t=tiles[i];if(!t)return false;grabState={controller,from:i,x:t.x,y:t.y,clock:revision.clock,author:revision.author};selected=-1;grabGhost.getObject3D("mesh").material.map=textures[order[i]];grabGhost.object3D.position.set(t.x,t.y,.26);visible(grabGhost,true);renderTiles();buzz(controller,.26,65);textPanel(badgePanels[0].feedback,"Move the piece. Release over a slot.");return true}
+function dragTile(){if(!grabState)return;const ctrl=grabState.controller,rc=ctrl.components?.raycaster?.raycaster?.ray;const q=ctrl.object3D.getWorldQuaternion(new T.Quaternion()),o=worldPos(ctrl),dir=rc?.direction?.clone()||new T.Vector3(0,0,-1).applyQuaternion(q);const local=pg.object3D.worldToLocal(o.clone()),local2=pg.object3D.worldToLocal(o.clone().add(dir)),d=local2.sub(local);
+ if(Math.abs(d.z)<.001)return;const t=(.26-local.z)/d.z;if(t<=0||t>18)return;const x=Math.max(-.12,Math.min(1.29,local.x+d.x*t)),y=Math.max(-1.13,Math.min(.85,local.y+d.y*t));grabState.x=x;grabState.y=y;grabGhost.object3D.position.set(x,y,.26)}
+function releaseTile(controller,cancel=false){const g=grabState;if(!g||g.controller!==controller)return;if(!cancel)dragTile();grabState=null;visible(grabGhost,false);suppressClickUntil=performance.now()+220;
+ const sameVersion=g.clock===revision.clock&&g.author===revision.author;let best=-1,dist=Infinity;tiles.forEach((t,i)=>{const d=Math.hypot(t.x-g.x,t.y-g.y);if(d<dist){best=i;dist=d}});
+ if(!cancel&&sameVersion&&best>=0&&best!==g.from&&dist<.46){swapTiles(g.from,best);buzz(controller,.42,100)}else{renderTiles();if(!(mask&1))textPanel(badgePanels[0].feedback,"Hold. Drag. Release over a slot.")}if(roomNet)roomNet.broadcast()}
 // Washington: question from the exhibit's plaque and monument shape.
 function quiz(i,question,answers,correct,explanation){
  const b=badgePanels[i],g=b.challenge;
@@ -563,8 +587,8 @@ function progress(){for(let i=0;i<3;i++){
  if((mask&15)===15&&!unlocked){unlocked=true;for(const {d,s} of doorParts)d.setAttribute("animation__open",{property:"position",to:p(s*2.48,0,.04),dur:1100,easing:"easeInOutQuad"});
  textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"OPEN");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win");if(narrators[narrator]?.kind!=="legacy")playVoice("unlocked")}
 }
-function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if(mask!==before)progress()}
-function complete(i){const bit=1<<i,was=!!(mask&bit);mergeMask(mask|bit);if(!was){sfx("good");info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
+function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if((mask&1)&&!(before&1)){if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,0,1,2,3,4,5);renderTiles()}if(mask!==before)progress()}
+function complete(i){const bit=1<<i,was=!!(mask&bit);mergeMask(mask|bit);if(!was){sfx("good");bothBuzz(.48,150);digitReward(i);info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
 // Direction, persistent digit collection and guided next objective.
 // No forced camera turns. The small VR guide is attached below the central field of view.
 function locationName(pos){
@@ -619,7 +643,7 @@ data.forEach((d,i)=>{
 button(-1.35,-1.14,.06,2.50,.30,"GUIDED NEXT",nextObjective,directory,R,23);
 button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory,N,23);
 // Compact in-headset mission card; never moves the viewer or forces a turn.
-const guideRoot=group(0,0,0,world);guideRoot.object3D.scale.setScalar(.46);
+const guideRoot=group(0,0,0,world);guideRoot.setAttribute("scale","0.46 0.46 0.46");
 plane(0,0,0,1.24,.43,NAVY,guideRoot);
 plane(0,.205,.005,1.24,.022,R,guideRoot);
 const guideToast=label(0,.272,.009,1.24,.102,"",guideRoot,"#273591",W,45);
@@ -637,7 +661,7 @@ for(let i=0;i<3;i++){
 }
 const guideGo=button(-.309,-.164,.020,.554,.073,"A: NEXT",nextObjective,guideRoot,R,19);
 const guideReplay=button(.301,-.164,.020,.55,.073,"B: REPLAY CLUE",()=>playVoice(lastCue),guideRoot,N,19);
-const guideHelp=label(0,-.244,.009,1.24,.05,"X: GUIDE  |  Y: VOICE",guideRoot,NAVY,G,34);
+const guideHelp=label(0,-.244,.009,1.24,.05,"LOWER WRIST TO HIDE",guideRoot,NAVY,G,34);
 guideUI={g:guideRoot,loc:guideLocation,step:guideStep,detail:guideDetail,digits:hudDigits,go:guideGo,replay:guideReplay};
 visible(guideRoot,false);
 function refreshGuide(force=false){
@@ -688,11 +712,11 @@ function makeAvatar(n,initial){
  for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
  return state;
 }
-function receive(n,o,remoteMask,wave){
+function receive(n,o,remoteMask,wave,puzzle){
  if(!validPose(o))return;
- let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));mergeMask(remoteMask);
+ let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));mergeMask(remoteMask);acceptPuzzle(n,puzzle);
 }
-function remove(n){const a=avatarMap.get(n);if(a){a.g.remove();avatarMap.delete(n)}}
+function remove(n){const a=avatarMap.get(n);if(a){a.g.remove();avatarMap.delete(n)}const ghost=remoteHeld.get(n);if(ghost){ghost.remove();remoteHeld.delete(n)}}
 function networkStatus(message,count,id,room){players=count;slot=id;netMessage=message;$("network").textContent=message+" | "+count+"/6 connected"+(id?" | Explorer "+id:"");
  textPanel(teamPanel,message+" | "+count+"/6 explorers"+(id?" | You: "+id:""));$("room").textContent=room;
 }
@@ -718,7 +742,7 @@ AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
  if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Visit Gallery 1 or press A / Next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
- if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,receive,remove,status:networkStatus});
+ if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,receive,remove,status:networkStatus});
  else networkStatus("Solo mode",1,0,"offline");
 }
 $("start").onclick=start;
