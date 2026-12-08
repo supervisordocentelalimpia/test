@@ -1,0 +1,907 @@
+/* CEVAZ LA LIMPIA — AMERICAN LANDMARKS / HERITAGE QUEST
+ * Three exhibits, photo-tile swap puzzle, shared digits, chronological archive lock.
+ * A-Frame 1.7.0, PeerJS 1.5.5. No accounts, names, microphone, or storage.
+ */
+(function(){
+"use strict";
+const $=id=>document.getElementById(id),scene=$("scene"),world=$("world"),rig=$("rig"),head=$("head"),left=$("left"),right=$("right");
+const T=AFRAME.THREE,N="#10059f",NAVY="#18254a",R="#d40032",B="#3080e3",W="#fffdf7",G="#d6b66e",I="#f4eddb",STONE="#e4dfcf",GREEN="#16764c";
+const palette=[B,R,"#8a5cb9","#208f77","#b36f26","#5268b7"];
+const p=(x,y,z)=>[x,y,z].join(" ");
+let mask=0,unlocked=false,escaped=false,roomNet=null,slot=0,players=1,netMessage="Connecting...",waveUntil=0,code="",started=false;
+let musicOn=true,audioCtx=null,musicTimer=null,scoreIndex=0,voiceOn=true;
+const legacyVoices=[{id:"emma",name:"Emma",label:"Classic US female",kind:"legacy"},{id:"alex",name:"Alex",label:"Classic US male",kind:"legacy"},{id:"jordan",name:"Jordan",label:"Classic US male",kind:"legacy"}];
+let narrators=[...legacyVoices],neuralVoices=[],savedVoice="",voiceChoiceMade=false,voiceManifestStatus="Checking neural voices...";
+const legacyCues=new Set(["test","liberty","washington","lincoln","complete"]);
+const voiceLines={
+ test:"Welcome, explorers. Your audio is working. Let's discover American history!",
+ liberty:"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
+ washington:"This monument honors the first president of the United States. Notice its tall, four-sided shape.",
+ lincoln:"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",
+ complete:"Congratulations, explorers! Mission complete. You escaped the museum together!",
+ welcome:"Welcome to Heritage Quest. Visit the three galleries and solve each challenge. Remember the year and the digit you collect. Press A on your right controller to travel to your next objective.",
+ collected:"Excellent! Your team has collected another digit. Check your explorer guide and choose your next challenge.",
+ archive:"All three digits are collected. Compare the dedication dates. Enter the digits from the oldest monument to the newest, then select Enter.",
+ unlocked:"The archive is open. Follow the green marker to the reward room."
+};
+let narrator=0,narrationActive=false,voiceVolume=.9,activeSource=null,activeAudio=null,voiceRun=0;
+const buffers=new Map(),loading=new Map(),voicePanels=[],audioPanels=[];
+try{savedVoice=localStorage.getItem("heritage-voice-v3")||""}catch(e){}
+
+const avatarMap=new Map(),badgePanels=[],nearControls=[],statuses=[],audioButtons=[],musicButtons=[],doorParts=[],answerPanels=[],digitBoards=[];
+let guideUI=null,guideEnabled=true,lastMessage="",messageUntil=0,guideSignature="",wristForcedUntil=0,suppressClickUntil=0,grabState=null,trophyHold=null,activePanner=null;
+let moveMode=0,movePhase=0,stepClock=0,comfortMode=false,snapReady=true,localVelocity=new T.Vector3();
+const keysDown=new Set(),challengeClock=[0,0,0],challengeElapsed=[0,0,0],challengeLimit=[120,75,90],voiceControls=[];
+const POS=[[ -6,0,90],[0,-6,0],[6,0,-90]], plaza=[0,3.7], keypad=[-3.15,7.22], exitSpot=[0,11.5];
+function spot(i,x,z){const a=POS[i],r=a[2]*Math.PI/180;return [a[0]+x*Math.cos(r)+z*Math.sin(r),a[1]-x*Math.sin(r)+z*Math.cos(r)]}
+function localSpot(i,pos){const a=POS[i],r=-a[2]*Math.PI/180,x=pos.x-a[0],z=pos.z-a[1];return [x*Math.cos(r)+z*Math.sin(r),-x*Math.sin(r)+z*Math.cos(r)]}
+function galleryIndex(pos){return POS.findIndex((a,i)=>{const [x,z]=localSpot(i,pos);return z< -1.1&&z> -11.0&&Math.abs(x)<5.0})}
+const NEAR=2.35;
+function el(tag,a={},par=world){const e=document.createElement(tag);Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));par.appendChild(e);return e}
+function group(x,y,z,par=world,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot},par)}
+function box(x,y,z,w,h,d,color,par=world,rot="0 0 0"){return el("a-box",{position:p(x,y,z),width:w,height:h,depth:d,color,rotation:rot,material:"roughness:0.88;metalness:0"},par)}
+function plane(x,y,z,w,h,color,par=world,rot="0 0 0"){return el("a-plane",{position:p(x,y,z),rotation:rot,width:w,height:h,material:"shader:flat;color:"+color},par)}
+function cyl(x,y,z,r,h,color,par=world,top=r,segments=12,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot,geometry:{primitive:"cylinder",radius:r,radiusTop:top,height:h,segmentsRadial:segments},material:{color,roughness:.8}},par)}
+function cone(x,y,z,r1,r2,h,color,par=world,segments=12,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot,geometry:{primitive:"cone",radiusBottom:r1,radiusTop:r2,height:h,segmentsRadial:segments},material:{color,roughness:.82}},par)}
+function ball(x,y,z,r,color,par=world,scale="1 1 1"){return el("a-sphere",{position:p(x,y,z),radius:r,color,scale,segmentsWidth:12,segmentsHeight:8},par)}
+function txt(x,y,z,w,value,color=W,par=world,wrap=36,align="center",rot="0 0 0"){
+ return el("a-text",{position:p(x,y,z),rotation:rot,width:w,value,align,color,wrapCount:wrap,baseline:"center",font:"mozillavr",side:"front"},par)
+}
+function set(t,value){if(t._paint){t._paint(String(value));return}t.setAttribute("value",value)}
+// Canvas text fits both the width and height: no clipping or overlapping the next panel.
+function fittedText(x,y,z,w,h,value,color,par,wrap=32){
+ const e=group(x,y,z,par),c=document.createElement("canvas"),ratio=w/h;
+ c.width=Math.min(1024,Math.max(192,Math.round(w*220)));c.height=Math.max(80,Math.min(512,Math.round(c.width/ratio)));
+ const ctx=c.getContext("2d"),tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.minFilter=T.LinearFilter;tex.generateMipmaps=false;
+ const mat=new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:T.FrontSide});
+ e.setObject3D("mesh",new T.Mesh(new T.PlaneGeometry(w,h),mat));
+ let prior=null;
+ e._paint=text=>{if(text===prior)return;prior=text;const W=c.width,H=c.height,pad=Math.max(7,W*.035);
+  ctx.clearRect(0,0,W,H);let font=Math.min(H*.73,Math.max(23,W/Math.max(1,Math.min(wrap,text.length||1)))*1.42),rows=[];
+  function lines(){let out=[];for(const block of text.split("\n")){let line="";for(const word of block.split(/\s+/)){let next=line?line+" "+word:word;if(ctx.measureText(next).width>W-2*pad&&line){out.push(line);line=word}else line=next}out.push(line)}return out}
+  while(font>10){ctx.font="600 "+font+"px Arial, sans-serif";rows=lines();if(rows.length*font*1.16<=H-pad&&rows.every(r=>ctx.measureText(r).width<=W-2*pad))break;font-=1}
+  ctx.fillStyle=color;ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="600 "+font+"px Arial, sans-serif";
+  rows.forEach((r,i)=>ctx.fillText(r,W/2,H/2+(i-(rows.length-1)/2)*font*1.16,W-pad*2));tex.needsUpdate=true;
+ };
+ e._paint(String(value));return e;
+}
+function label(x,y,z,w,h,value,par=world,bg=NAVY,fg=W,wrap=32){
+ const g=group(x,y,z,par);plane(0,0,0,w,h,bg,g);g.label=fittedText(0,0,.025,w*.96,h*.94,value,fg,g,wrap);return g
+}
+function visible(e,v){
+ e.setAttribute("visible",!!v);e.object3D.visible=!!v;
+ // Remove hidden hit targets from every raycaster, including descendants.
+ for(const node of [e,...e.querySelectorAll("[data-interactive]")]){if(node.hasAttribute("data-interactive")){let ok=true;for(let a=node.object3D;a;a=a.parent)if(!a.visible){ok=false;break}node.classList.toggle("hit",ok)}}
+}
+function click(e,fn){
+ e.setAttribute("data-interactive","true");e.classList.add("hit");let last=0;
+ e.addEventListener("click",ev=>{const now=performance.now();if(grabState||trophyHold||now<suppressClickUntil||now-last<180)return;last=now;for(let obj=e.object3D;obj;obj=obj.parent){if(!obj.visible)return}wakeAudio();fn(ev)});
+ return e;
+}
+function button(x,y,z,w,h,value,fn,par=world,bg=B,wrap=22){
+ bg=bg===B?"#2257a0":bg===R?"#bd1035":bg===GREEN?"#146443":bg;
+ const g=group(x,y,z,par);box(0,-.025,-.035,w+.04,h+.04,.07,NAVY,g);box(0,0,-.015,w+.025,h+.025,.06,G,g);
+ const face=plane(0,0,.025,w,h,bg,g);g.face=face;
+ g.label=fittedText(0,0,.05,w*.94,h*.92,value,W,g,wrap);
+ const tint=()=>face.setAttribute("material","color",bg);
+ face.addEventListener("mouseenter",()=>face.setAttribute("material","color","#273591"));
+ face.addEventListener("mouseleave",tint);
+ click(face,()=>{sfx("tap");fn()});return g;
+}
+function textPanel(e,s){set(e.label,s)}
+function info(s){$("message").textContent=s;lastMessage=s;messageUntil=Date.now()+6500;guideSignature="";for(const panel of statuses)textPanel(panel,s)}
+function tone(freq,dur,delay=0,vol=.06,type="sine"){
+ if(!audioCtx||audioCtx.state!=="running")return;
+ const o=audioCtx.createOscillator(),g=audioCtx.createGain(),start=audioCtx.currentTime+delay;
+ o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(Math.max(.0002,vol),start+.025);g.gain.exponentialRampToValueAtTime(.0001,start+dur);
+ o.connect(g);g.connect(audioCtx.destination);o.start(start);o.stop(start+dur+.03)
+}
+function sfx(kind){if(!audioCtx)return;
+ if(kind==="good"){[523.25,659.25,783.99].forEach((f,i)=>tone(f,.28,i*.09,.095,"triangle"))}
+ else if(kind==="bad"){tone(196,.2,0,.075,"triangle");tone(146.83,.25,.1,.07,"triangle")}
+ else if(kind==="win"){[392,523.25,659.25,783.99,1046.5].forEach((f,i)=>tone(f,.5,i*.15,.105,"triangle"))}
+ else if(kind==="travel"){tone(330,.15,0,.055);tone(495,.15,.07,.04)}
+ else tone(580,.11,0,.045,"triangle");
+}
+const chords=[[130.81,196,261.63,329.63],[110,164.81,220,261.63],[87.31,130.81,174.61,220],[98,146.83,196,246.94]];
+function musicStep(){if(!musicOn||narrationActive||!audioCtx||audioCtx.state!=="running"||document.hidden&&!scene.is("vr-mode"))return;
+ const c=chords[scoreIndex++%chords.length],zone=galleryIndex(worldPos(head)),vol=unlocked?.034:.018;c.forEach((f,i)=>tone(f,2.5,.15*i,vol,"sine"));tone(c[2]*[2,1.5,2.25,2][zone+1],.8,1.3,.016,"triangle");
+}
+function audioStatus(message){
+ const dom=$("audio-status");if(dom)dom.textContent=message;
+ const short=$("audio-state");if(short)short.textContent=message;
+ for(const e of audioPanels)textPanel(e,message);
+}
+function wakeAudio(){
+ if(!audioCtx){try{audioCtx=new (window.AudioContext||window.webkitAudioContext)();audioCtx.addEventListener("statechange",()=>{if(audioCtx.state==="suspended"||audioCtx.state==="interrupted")audioStatus("Audio paused. Tap TEST SOUND to resume.")})}catch(e){return Promise.resolve(false)}}
+ const resumed=audioCtx.state==="running"?Promise.resolve():audioCtx.resume();
+ if(!musicTimer){musicTimer=setInterval(musicStep,3200)}
+ return Promise.resolve(resumed).then(()=>audioCtx.state==="running").catch(()=>false);
+}
+function musicToggle(){wakeAudio();musicOn=!musicOn;$("music").textContent=musicOn?"Music: on":"Music: off";musicButtons.forEach(b=>textPanel(b,musicOn?"MUSIC ON":"MUSIC OFF"));if(musicOn)musicStep()}
+function voiceFile(id,cue){return new URL("audio/"+id+"-"+cue+".mp3?v=2.1",location.href).href}
+function getBuffer(id,cue){
+ const key=id+":"+cue;if(buffers.has(key))return Promise.resolve(buffers.get(key));if(loading.has(key))return loading.get(key);
+ const promise=fetch(voiceFile(id,cue),{cache:"force-cache"}).then(r=>{if(!r.ok)throw Error("Audio HTTP "+r.status);return r.arrayBuffer()}).then(a=>{if(!audioCtx)throw Error("No Web Audio");return audioCtx.decodeAudioData(a)}).then(b=>{buffers.set(key,b);return b}).finally(()=>loading.delete(key));
+ loading.set(key,promise);return promise;
+}
+function prefetch(){
+ if(!audioCtx)return;const v=narrators[narrator];if(!v||v.kind==="device")return;
+ for(const cue of (v.kind==="neural"?Object.keys(voiceLines):legacyCues))getBuffer(v.id,cue).catch(()=>{});
+}
+function stopNarration(){
+ voiceRun++;narrationActive=false;if(activePanner){try{activePanner.disconnect()}catch(e){}activePanner=null}
+ if(activeSource){try{activeSource.stop()}catch(e){}activeSource=null}
+ if(activeAudio){activeAudio.pause();activeAudio=null}
+ if("speechSynthesis" in window)try{speechSynthesis.cancel()}catch(e){}
+}
+function finishVoice(run,message){if(run!==voiceRun)return;narrationActive=false;activeSource=null;activeAudio=null;audioStatus(message)}
+function usVoices(){
+ try{return (window.speechSynthesis?.getVoices()||[]).filter(v=>/^en[-_]us$/i.test(v.lang)).sort((a,b)=>Number(/Google US English/i.test(b.name))-Number(/Google US English/i.test(a.name))||a.name.localeCompare(b.name))}catch(e){return []}
+}
+function populateVoiceMenus(){
+ for(const id of ["narrator","narrator-small"]){
+  const select=$(id);if(!select)continue;select.replaceChildren();
+  for(const [kind,heading] of [["device","Device voices (US English)"],["neural","Neural US recordings"],["legacy","Classic backup voices"]]){
+   const g=document.createElement("optgroup");g.label=heading;
+   narrators.forEach((v,i)=>{if(v.kind===kind){const o=document.createElement("option");o.value=String(i);o.textContent=v.name+" | "+v.label;g.appendChild(o)}});
+   if(g.children.length)select.appendChild(g);
+  }
+  select.value=String(narrator);
+ }
+ const meta=$("voice-pool-status");
+ if(meta)meta.textContent=(usVoices().some(v=>/Google US English/i.test(v.name))?"Google US English available. ":"Google US English is shown only if installed on this device. ")+voiceManifestStatus;
+}
+function chooseVoice(i,preview=false,manual=true){
+ narrator=((Number(i)||0)%narrators.length+narrators.length)%narrators.length;
+ stopNarration();const v=narrators[narrator];if(!v)return;
+ if(manual){voiceChoiceMade=true;savedVoice=v.id;try{localStorage.setItem("heritage-voice-v3",savedVoice)}catch(e){}}
+ for(const id of ["narrator","narrator-small"])if($(id))$(id).value=String(narrator);
+ for(const b of voicePanels)textPanel(b,"VOICE: "+v.name.toUpperCase().slice(0,25));
+ audioStatus(v.name+" selected | American English");
+ if(preview)playVoice("test");else if(audioCtx)prefetch();
+}
+function refreshVoices(){
+ const old=narrators[narrator],device=usVoices().map(v=>({id:"device:"+v.voiceURI,name:v.name,label:"Browser US voice",kind:"device",voice:v}));
+ narrators=[...device,...neuralVoices,...legacyVoices];
+ let target=narrators.findIndex(v=>v.id===savedVoice);
+ if(target<0&&voiceChoiceMade&&old)target=narrators.findIndex(v=>v.id===old.id);
+ if(target<0)target=narrators.findIndex(v=>v.kind==="device"&&/Google US English/i.test(v.name));
+ if(target<0)target=narrators.findIndex(v=>v.id==="heart");
+ if(target<0)target=narrators.findIndex(v=>v.kind==="device");
+ if(target<0)target=narrators.findIndex(v=>v.kind==="neural");
+ if(target<0)target=0;
+ narrator=target;populateVoiceMenus();
+ const v=narrators[narrator];
+ for(const b of voicePanels)textPanel(b,"VOICE: "+v.name.toUpperCase().slice(0,25));
+ if(!narrationActive)audioStatus(v.name+" selected | American English");
+ if(audioCtx)prefetch();
+}
+function initVoicePool(){
+ refreshVoices();
+ if(window.speechSynthesis)window.speechSynthesis.addEventListener("voiceschanged",refreshVoices);
+ fetch(new URL("audio/neural-voices.json?v=3.0",location.href),{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Neural pack not published");return r.json()}).then(m=>{
+  if(m.language!=="en-US"||!Array.isArray(m.voices))throw Error("Invalid voice manifest");
+  neuralVoices=m.voices.filter(v=>/^(heart|bella|michael|fenrir)$/.test(v.id)).map(v=>({id:v.id,name:v.name,label:v.label,kind:"neural"}));
+  voiceManifestStatus=neuralVoices.length+" neural US narrators ready.";refreshVoices();
+ }).catch(()=>{voiceManifestStatus="Neural voice pack not available yet; device and classic voices remain usable.";populateVoiceMenus()});
+}
+function browserSpeak(cue,run,v,onFail){
+ if(run!==voiceRun)return false;
+ const available=usVoices(),voice=v?.voice||available[0];if(!voice)return false;
+ try{
+  const u=new SpeechSynthesisUtterance(voiceLines[cue]);u.voice=voice;u.lang="en-US";u.rate=.94;u.volume=voiceVolume;
+  let didStart=false,settled=false;
+  const fail=()=>{if(settled||run!==voiceRun)return;settled=true;clearTimeout(watchdog);onFail()};
+  const watchdog=setTimeout(()=>{if(!didStart&&!settled&&run===voiceRun){settled=true;try{window.speechSynthesis.cancel()}catch(e){}onFail()}},3200);
+  u.onstart=()=>{if(run!==voiceRun)return;didStart=true;clearTimeout(watchdog);audioStatus("Playing "+voice.name)};
+  u.onend=()=>{if(settled)return;settled=true;clearTimeout(watchdog);finishVoice(run,"Narration finished | "+voice.name)};
+  u.onerror=fail;
+  window.speechSynthesis.speak(u);return true
+ }catch(e){return false}
+}
+function bestRecording(cue,except){
+ return neuralVoices.find(v=>v.id!==except)||(legacyCues.has(cue)?legacyVoices.find(v=>v.id!==except):null);
+}
+async function recordedPlay(cue,run,v,allowFallback=true){
+ if(run!==voiceRun)return;
+ if(!v||(v.kind==="legacy"&&!legacyCues.has(cue))){
+  const alt=bestRecording(cue,v?.id);
+  if(alt){await recordedPlay(cue,run,alt,false);return}
+  if(browserSpeak(cue,run,null,()=>finishVoice(run,"Read the on-screen instructions.")))return;
+  finishVoice(run,"Read the on-screen instructions.");return;
+ }
+ const id=v.id,name=v.name,ready=await wakeAudio();
+ if(run!==voiceRun)return;
+ if(ready){
+  try{
+   const buffer=await getBuffer(id,cue);if(run!==voiceRun)return;
+   if(audioCtx.state!=="running")throw Error("Audio context suspended");
+   const source=audioCtx.createBufferSource(),gain=audioCtx.createGain();source.buffer=buffer;gain.gain.value=voiceVolume;
+   source.connect(gain);const loc=voiceLocation(cue);if(loc){activePanner=makePanner(loc);gain.connect(activePanner);activePanner.connect(audioCtx.destination);updateListener()}else gain.connect(audioCtx.destination);activeSource=source;
+   source.onended=()=>finishVoice(run,"Narration finished | "+name);source.start();
+   audioStatus("Playing "+name+" | "+(v.kind==="neural"?"Neural US":"US recording"));return
+  }catch(e){console.warn("Museum narration Web Audio:",e)}
+ }
+ if(run!==voiceRun)return;
+ let handled=false;
+ const fallback=()=>{
+  if(handled||run!==voiceRun)return;handled=true;activeAudio=null;
+  const alt=allowFallback?bestRecording(cue,id):null;
+  if(alt){recordedPlay(cue,run,alt,false);return}
+  if(browserSpeak(cue,run,null,()=>finishVoice(run,"Audio unavailable. Read the on-screen clue.")))return;
+  finishVoice(run,"Audio unavailable. Read the on-screen clue.");
+ };
+ try{
+  const media=new Audio(voiceFile(id,cue));activeAudio=media;media.volume=voiceVolume;media.preload="auto";
+  media.onended=()=>finishVoice(run,"Narration finished | "+name);media.onerror=fallback;
+  await media.play();if(run!==voiceRun){media.pause();return}if(!handled)audioStatus("Playing "+name+" | American English");
+ }catch(e){fallback()}
+}
+let lastCue="welcome";
+function playVoice(cue){
+ if(!voiceLines[cue])return;
+ stopNarration();lastCue=cue;const run=voiceRun,v=narrators[narrator];
+ if(!v)return;narrationActive=true;audioStatus("Loading "+v.name+"'s narration...");
+ wakeAudio();
+ if(v.kind==="device"){
+  // Speak synchronously within the interaction for browser autoplay rules.
+  if(!browserSpeak(cue,run,v,()=>recordedPlay(cue,run,bestRecording(cue),false)))recordedPlay(cue,run,bestRecording(cue),false);
+ }else recordedPlay(cue,run,v);
+}
+function testSound(){wakeAudio().then(ok=>{if(ok)tone(660,.22,0,.12,"triangle")});playVoice("test");prefetch()}
+function narrate(words,feedback){textPanel(feedback,words);const cue=Object.keys(voiceLines).find(k=>voiceLines[k]===words);if(cue&&voiceOn)playVoice(cue);else audioStatus("Read the on-screen clue.")}
+const data=[
+ {name:"Statue of Liberty",short:"LIBERTY",center:-10,year:1886,number:7,theme:"#273591",wall:"#294679",
+  fact:"A gift from France. Dedicated in New York Harbor in 1886.",clue:"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
+  credit:"Photo: National Park Service | Public domain",
+  photo:"assets/liberty.jpg",
+  original:"https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Statueofliberty_nps.jpg/500px-Statueofliberty_nps.jpg",ratio:1900/2848,
+  source:"https://commons.wikimedia.org/wiki/File:Statueofliberty_nps.jpg"},
+ {name:"Washington Monument",short:"WASHINGTON",center:0,year:1885,number:4,theme:"#10059f",wall:"#263465",
+  fact:"Dedicated in 1885. The obelisk honors George Washington.",
+  clue:"This monument honors the first president of the United States. Notice its tall, four-sided shape.",
+  credit:"Photo: Ed Brown | Public domain",
+  photo:"assets/washington.jpg",original:"https://upload.wikimedia.org/wikipedia/commons/9/99/Washington_Monument.jpg",ratio:407/600,
+  source:"https://commons.wikimedia.org/wiki/File:Washington_Monument.jpg"},
+ {name:"Lincoln Memorial",short:"LINCOLN",center:10,year:1922,number:9,theme:"#a81739",wall:"#762d43",
+  fact:"Dedicated in 1922. The memorial honors Abraham Lincoln, the 16th president.",
+  clue:"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",
+  credit:"Photo: Miguel Hermoso Cuesta | CC BY-SA 4.0",
+  photo:"assets/lincoln.jpg",original:"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Exterior_Lincoln_Memorial_01.jpg/960px-Exterior_Lincoln_Memorial_01.jpg",ratio:4/3,
+  source:"https://commons.wikimedia.org/wiki/File:Exterior_Lincoln_Memorial_01.jpg"}
+];
+const stops=[];
+function pad(x,z,name,kind=B,allowed=()=>true){
+ const g=group(x,.028,z);cyl(0,0,0,.48,.045,NAVY,g, .48,24);
+ cyl(0,.028,0,.42,.018,kind,g,.42,24);const ring=el("a-ring",{position:"0 .045 0",rotation:"-90 0 0",radiusInner:.31,radiusOuter:.38,material:"shader:flat;color:#fffdf7;side:double"},g);
+ const hit=plane(0,.053,0,.86,.86,kind,g,"-90 0 0");hit.setAttribute("material",{shader:"flat",color:kind,transparent:true,opacity:0.001,depthWrite:false});
+ txt(0,.064,.70,1.7,name,NAVY,g,17,"center","-90 0 0");
+ click(hit,()=>{if(allowed())travel(x,z);else info("The archive is still locked.")});
+ stops.push({x,z,name,allowed});return g;
+}
+function worldPos(e){return e.object3D.getWorldPosition(new T.Vector3())}
+function voiceLocation(cue){let i=["liberty","washington","lincoln"].indexOf(cue);if(i<0)return null;const [x,z]=spot(i,0,-6.15);return [x,1.9,z]}
+function makePanner(loc){const pan=audioCtx.createPanner();pan.panningModel="HRTF";pan.distanceModel="inverse";pan.refDistance=2.1;pan.rolloffFactor=.55;pan.maxDistance=30;pan.positionX.value=loc[0];pan.positionY.value=loc[1];pan.positionZ.value=loc[2];return pan}
+function updateListener(){if(!audioCtx||audioCtx.state!=="running")return;const l=audioCtx.listener,h=worldPos(head),q=head.object3D.getWorldQuaternion(new T.Quaternion()),front=new T.Vector3(0,0,-1).applyQuaternion(q),up=new T.Vector3(0,1,0).applyQuaternion(q);
+ if(l.positionX){l.positionX.value=h.x;l.positionY.value=h.y;l.positionZ.value=h.z;l.forwardX.value=front.x;l.forwardY.value=front.y;l.forwardZ.value=front.z;l.upX.value=up.x;l.upY.value=up.y;l.upZ.value=up.z}
+ else{l.setPosition(h.x,h.y,h.z);l.setOrientation(front.x,front.y,front.z,up.x,up.y,up.z)}
+}
+function buzz(controller,strength=.32,ms=85){try{const session=scene.renderer?.xr?.getSession(),hand=controller===left?"left":"right",input=[...(session?.inputSources||[])].find(s=>s.handedness===hand),a=input?.gamepad?.hapticActuators?.[0];if(a?.pulse)Promise.resolve(a.pulse(strength,ms)).catch(()=>{})}catch(e){}}
+function bothBuzz(strength=.45,ms=120){buzz(left,strength,ms);buzz(right,strength,ms)}
+function travel(x,z){
+ if(grabState)releaseTile(grabState.controller,true);if(trophyHold)releaseTrophy();
+ const local=head.object3D.position;
+ const dx=scene.is("vr-mode")?local.x:0,dz=scene.is("vr-mode")?local.z:0;
+ rig.object3D.position.set(x-dx,0,z-dz);guideSignature="";sfx("travel");if(roomNet)roomNet.broadcast();
+}
+function at(x,z,d=4){const q=worldPos(head);return Math.hypot(q.x-x,q.z-z)<=d}
+function nearExhibit(i,d=NEAR){return at(...spot(i,0,-5.95),d)}
+function travelGallery(i){travel(...spot(i,0,-4.05))}
+function nav(x,y,z,par=world,reverse=false){
+ const g=group(x,y,z,par,reverse?"0 180 0":"0 0 0");
+ const names=[["PLAZA",...plaza],["LIBERTY",...spot(0,0,-4.05)],["WASHINGTON",...spot(1,0,-4.05)],["LINCOLN",...spot(2,0,-4.05)],["ARCHIVE",...keypad]];
+ names.forEach((a,i)=>button((i-2)*.99,0,0,.94,.37,a[0],()=>travel(a[1],a[2]),g,i===0?R:N,14));return g;
+}
+function wall(x,y,z,w,h,depth,color){return box(x,y,z,w,h,depth,color)}
+// A walk-around outdoor heritage plaza: west, north, east, south.
+const ground=el("a-circle",{position:"0 -.16 0",rotation:"-90 0 0",radius:52,color:"#658b76",segments:64});
+cyl(0,-.16,0,21.8,.25,I,world,21.8,64);
+cyl(0,-.023,0,5.9,.046,"#e7dbc1",world,5.9,48);
+for(let i=0;i<4;i++){const angle=i*Math.PI/2;const g=group(0,.004,0,world,p(0,i*90,0));box(0,.01,-6.1,3.1,.03,11.7,"#bdcce2",g);box(0,.03,-6.1,.15,.02,11.7,i===1?R:i===3?"#208f77":N,g)}
+el("a-ring",{position:"0 .025 0",rotation:"-90 0 0",radiusInner:5.52,radiusOuter:5.62,material:"shader:flat;color:"+G+";side:double"},world);
+// Open sky with original procedural gradient, no external skybox dependency.
+const skyCanvas=document.createElement("canvas");skyCanvas.width=1024;skyCanvas.height=512;
+const sk=skyCanvas.getContext("2d"),grad=sk.createLinearGradient(0,0,0,512);
+grad.addColorStop(0,"#162d5e");grad.addColorStop(.36,"#4b88c1");grad.addColorStop(.52,"#e2c5a2");grad.addColorStop(.68,"#b0c6c0");grad.addColorStop(1,"#698879");sk.fillStyle=grad;sk.fillRect(0,0,1024,512);
+for(let i=0;i<13;i++){const x=(i*173+81)%1024,y=145+(i*23)%71;sk.fillStyle="rgba(255,239,215,0.10)";sk.beginPath();sk.ellipse(x,y,55+(i%3)*19,8+i%5,0,0,Math.PI*2);sk.fill()}
+const skyTex=new T.CanvasTexture(skyCanvas);skyTex.colorSpace=T.SRGBColorSpace;
+const skyEnt=group(0,0,0);skyEnt.setObject3D("mesh",new T.Mesh(new T.SphereGeometry(90,32,16),new T.MeshBasicMaterial({map:skyTex,side:T.BackSide,fog:false})));
+for(let i=0;i<20;i++){const a=i*Math.PI*2/20,x=Math.cos(a)*27,z=Math.sin(a)*27;
+ const h=1.4+(i%4)*.45;cyl(x,h*.4,z,.17,h*.8,"#705442");cone(x,h+.55,z,.75,.05,2.1,"#315f58",world,7);cone(x,h+1.15,z,.58,.02,1.5,"#507d69",world,7);
+}
+for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4;const x=Math.sin(a)*36,z=Math.cos(a)*36;box(x,1.2,z,4.5,2.4,3.7,"#a0a9b4");box(x,2.5,z,4.7,.22,3.9,"#d7cbbb")}
+for(let i=0;i<3;i++){
+ const [gx,gz]=spot(i,0,-.9),g=group(gx,0,gz,world,p(0,POS[i][2],0));
+ const color=i===0?"#276a67":i===1?"#273591":"#a81739";
+ for(const side of [-1,1]){box(side*2.85,1.8,0,.42,3.6,.55,color,g);box(side*2.85,.18,0,.68,.36,.77,G,g)}
+ box(0,3.53,0,6.2,.78,.48,color,g);box(0,3.96,.04,6.26,.07,.50,G,g);
+ txt(0,3.52,.28,5.8,(i===0?"WEST":i===1?"NORTH":"EAST")+"  |  "+data[i].short,W,g,24);
+ const [px,pz]=spot(i,0,-4.05);pad(px,pz,"CHALLENGE "+(i+1),color);
+}
+for(let i=0;i<4;i++){const a=i*Math.PI/2;let x=Math.sin(a)*4.9,z=Math.cos(a)*4.9;const g=group(x,0,z);cyl(0,.09,0,.35,.18,NAVY,g);cyl(0,1.15,0,.07,2.2,NAVY,g);ball(0,2.32,0,.14,G,g)}
+// The south archive remains a physical door and vault.
+box(0,-.14,9.0,14,.25,5.8,I);wall(-5.2,2.3,9.15,7.0,4.6,.35,NAVY);wall(5.2,2.3,9.15,7.0,4.6,.35,NAVY);wall(0,3.8,9.15,3.45,1.8,.35,NAVY);
+box(0,4.48,9.1,17.5,.17,.46,G);
+const mission=group(0,2.2,8.95,world,"0 180 0");txt(0,1.63,.04,3.7,"THE NATIONAL ARCHIVE",W,mission,23);
+const welcome=group(-7.5,2.1,8.96,world,"0 180 0");
+label(0,0,0,5.4,2.5,"HERITAGE QUEST\n\nExplore three American landmarks. Complete every challenge and collect the digits.\nPut the digits in dedication-date order (oldest to newest). Unlock the archive and escape.",welcome,N,W,38);
+txt(0,1.55,.03,5.3,"CEVAZ LA LIMPIA  |  AMERICAN SPACES",G,welcome,35);
+nav(0,-1.52,.05,welcome);
+const team=group(7.5,2.15,8.95,world,"0 180 0");
+label(0,0,0,5.2,2.45,"",team,NAVY);txt(0,1.0,.04,4.8,"TEAM STATUS",G,team,24);
+const teamPanel=label(0,.58,.055,4.8,.45,"Connecting...",team,N);
+const digitPanel=label(0,-.02,.055,4.8,.5,"LIBERTY  ?    WASHINGTON  ?    LINCOLN  ?",team,NAVY,W,46);
+const teamHint=label(0,-.58,.055,4.7,.55,"Talk to your teammates in English.",team,NAVY,W,36);
+const mus=button(-1.5,-1.04,.06,1.5,.35,"MUSIC ON",musicToggle,team,N,16);musicButtons.push(mus);
+const voiceBoard=group(0,-1.6,.04,team);
+box(0,0,-.055,5.2,.94,.09,NAVY,voiceBoard);
+const voiceBtn=button(-1.22,.16,.025,2.25,.35,"CHOOSE VOICE",()=>chooseVoice(narrator+1,true),voiceBoard,N,23);voicePanels.push(voiceBtn);
+button(1.22,.16,.025,2.25,.35,"TEST SOUND",testSound,voiceBoard,R,22);
+const audioBoard=label(0,-.24,.027,4.9,.34,"Tap TEST SOUND to activate narration.",voiceBoard,NAVY,W,49);audioPanels.push(audioBoard);
+
+button(0,-1.04,.06,1.35,.35,"WAVE",()=>{waveUntil=Date.now()+2500;info("You waved to your team.");if(roomNet)roomNet.broadcast()},team,R,16);
+button(1.5,-1.04,.06,1.5,.35,"RECONNECT",()=>roomNet&&roomNet.retry(),team,N,16);
+// Gallery portals are placed at their cardinal entrances.
+pad(0,0,"PLAZA",N);pad(-4.7,0,"WEST",B);pad(0,-4.7,"NORTH",B);pad(4.7,0,"EAST",R);pad(0,5.8,"SOUTH");pad(0,7.25,"ARCHIVE",R);pad(-3.15,7.22,"KEYPAD",R);
+nav(0,1.05,7.9,world,true);
+// Flags and star details: original geometric artwork, not official seals.
+function star(x,y,z,size,color,par){
+ const sh=new T.Shape();for(let j=0;j<10;j++){let a=Math.PI/2+j*Math.PI/5,r=j%2?size*.42:size;let u=Math.cos(a)*r,v=Math.sin(a)*r;j?sh.lineTo(u,v):sh.moveTo(u,v)}sh.closePath();
+ const e=group(x,y,z,par);const mesh=new T.Mesh(new T.ShapeGeometry(sh),new T.MeshBasicMaterial({color,side:T.DoubleSide}));e.setObject3D("mesh",mesh);return e
+}
+let flagTexture=null;
+function flag(x,y,z,par=world,rot="0 0 0"){
+ if(!flagTexture){
+  const c=document.createElement("canvas");c.width=570;c.height=300;const ctx=c.getContext("2d");
+  for(let i=0;i<13;i++){ctx.fillStyle=i%2?W:R;ctx.fillRect(0,i*300/13,570,Math.ceil(300/13))}
+  const uw=570*.4,uh=300*7/13;ctx.fillStyle=N;ctx.fillRect(0,0,uw,uh);
+  ctx.fillStyle=W;
+  for(let row=0;row<9;row++)for(let col=0;col<(row%2?5:6);col++){
+   const xx=uw*(col+(.5+(row%2?.5:0)))/6,yy=uh*(row+.5)/9;
+   ctx.beginPath();for(let j=0;j<10;j++){const a=-Math.PI/2+j*Math.PI/5,r=j%2?3.5:7.4;const px=xx+Math.cos(a)*r,py=yy+Math.sin(a)*r;j?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.closePath();ctx.fill();
+  }
+  flagTexture=new T.CanvasTexture(c);flagTexture.colorSpace=T.SRGBColorSpace;flagTexture.minFilter=T.LinearFilter;
+ }
+ const g=group(x,y,z,par,rot);box(0,0,-.03,1.98,1.08,.06,G,g);imagePlane(0,0,.015,1.9,1,flagTexture,g);return g;
+}
+flag(-12.3,2.9,8.94,world,"0 180 0");flag(12.3,2.9,8.94,world,"0 180 0");
+// Photo textures: load public-domain/CC photographs anonymously. A local vector fallback
+// preserves a playable puzzle if the image host or CORS is unavailable.
+const art=[],photoPlanes=[];
+function drawFallback(ctx,i,w,h){
+ ctx.fillStyle="#b6cee6";ctx.fillRect(0,0,w,h);ctx.fillStyle="#537764";ctx.fillRect(0,h*.83,w,h*.17);
+ ctx.fillStyle="#e9e0c4";
+ if(i===0){ctx.fillRect(w*.27,h*.76,w*.46,h*.13);ctx.fillRect(w*.34,h*.66,w*.32,h*.12);ctx.fillStyle="#639e8e";ctx.beginPath();ctx.moveTo(w*.29,h*.66);ctx.lineTo(w*.4,h*.36);ctx.lineTo(w*.62,h*.36);ctx.lineTo(w*.75,h*.66);ctx.fill();ctx.beginPath();ctx.arc(w*.5,h*.3,w*.105,0,Math.PI*2);ctx.fill();ctx.lineWidth=w*.075;ctx.strokeStyle="#639e8e";ctx.beginPath();ctx.moveTo(w*.58,h*.4);ctx.lineTo(w*.72,h*.12);ctx.stroke();ctx.fillStyle="#f0b83c";ctx.fillRect(w*.67,h*.045,w*.1,h*.12);ctx.fillStyle="#639e8e";for(let j=0;j<7;j++){let a=Math.PI+j*Math.PI/6;ctx.beginPath();ctx.moveTo(w*.5,h*.3);ctx.lineTo(w*.5+Math.cos(a)*w*.2,h*.3+Math.sin(a)*w*.22);ctx.lineTo(w*.5+Math.cos(a+.15)*w*.12,h*.3+Math.sin(a+.15)*w*.12);ctx.fill()}}
+ else if(i===1){ctx.beginPath();ctx.moveTo(w*.34,h*.84);ctx.lineTo(w*.42,h*.18);ctx.lineTo(w*.5,h*.07);ctx.lineTo(w*.58,h*.18);ctx.lineTo(w*.66,h*.84);ctx.closePath();ctx.fill()}
+ else{ctx.fillRect(w*.08,h*.76,w*.84,h*.08);ctx.fillRect(w*.14,h*.25,w*.72,h*.1);for(let j=0;j<6;j++)ctx.fillRect(w*(.15+j*.133),h*.36,w*.055,h*.39)}
+ ctx.fillStyle="#18254a";ctx.fillRect(0,h*.91,w,h*.09);ctx.fillStyle=W;ctx.font=Math.round(w*.038)+"px sans-serif";ctx.textAlign="center";ctx.fillText("Illustration fallback",w/2,h*.965);
+}
+data.forEach((d,i)=>{const canvas=document.createElement("canvas");canvas.width=512;canvas.height=Math.round(512/d.ratio);drawFallback(canvas.getContext("2d"),i,canvas.width,canvas.height);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;art.push({canvas,texture,loaded:false,update:[]});
+ function load(url,fallback){const img=new Image();img.crossOrigin="anonymous";img.onload=()=>{const a=art[i],c=a.canvas;try{c.getContext("2d").drawImage(img,0,0,c.width,c.height);a.texture.needsUpdate=true;a.loaded=true;a.update.forEach(fn=>fn());photoPlanes.filter(v=>v.i===i).forEach(v=>set(v.credit,d.credit))}catch(e){console.warn("Photo texture",e)}};img.onerror=()=>{if(fallback&&fallback!==url)load(fallback,null)};img.src=url}
+ load(d.photo,d.original);
+});
+function imagePlane(x,y,z,w,h,texture,par){
+ const e=group(x,y,z,par);const material=new T.MeshBasicMaterial({map:texture,side:T.FrontSide});e.setObject3D("mesh",new T.Mesh(new T.PlaneGeometry(w,h),material));return e;
+}
+function photo(x,y,z,w,h,i,par){
+ box(x,y,z-.045,w+.16,h+.16,.09,G,par);box(x,y,z-.005,w+.045,h+.045,.04,NAVY,par);
+ imagePlane(x,y,z+.024,w,h,art[i].texture,par);
+ let credit=txt(x,y-h/2-.19,z+.04,w+.2,art[i].loaded?data[i].credit:"Illustration fallback / loading photo",W,par,35);photoPlanes.push({i,credit});
+}
+// Three separate gallery rooms, each connected to the lobby by a wide opening.
+function room(d,i){
+ const g=group(POS[i][0],0,POS[i][1],world,p(0,POS[i][2],0));box(0,-.13,-6,9.65,.26,9.6,I,g);
+ // Open pavilions: rear exhibit wall, low side walls, columns, no roof.
+ box(0,2.55,-10.73,9.65,5.1,.24,d.wall,g);
+ box(-4.83,.46,-6,.24,.92,9.6,d.wall,g);box(4.83,.46,-6,.24,.92,9.6,d.wall,g);
+ for(const side of [-1,1])for(const z of [-9.8,-5.4,-1.55]){box(side*4.74,2.4,z,.30,4.8,.35,"#d5c6a2",g);box(side*4.74,4.72,z,.58,.14,.58,G,g)}
+ for(const side of [-1,1])box(side*4.74,4.8,-6,.35,.23,9.6,d.theme,g);
+ for(let x of [-4.72,4.72]){box(x,.2,-6,.14,.4,9.5,NAVY,g);box(x,3.93,-6,.12,.08,9.5,G,g)}
+ box(0,.2,-10.6,9.5,.4,.14,NAVY,g);box(0,3.93,-10.6,9.5,.09,.14,G,g);
+ for(let x of [-4.5,0,4.5]){box(x,2.12,-10.53,.22,4.22,.28,"#bfab79",g);box(x,.18,-10.41,.42,.36,.47,NAVY,g)}
+ box(0,.015,-6.2,8.5,.025,7.8,i===2?"#ead7cf":"#e1e7f1",g);
+ // Geometric ceiling light strips. No heavy shadows or real-time reflections.
+ for(let x of [-2.8,2.8]){box(x,4.78,-9.95,.23,.16,1.18,G,g);box(x,4.65,-9.45,.30,.22,.35,NAVY,g)}
+ txt(0,4.72,-10.49,8.2,d.name.toUpperCase(),W,g,25);
+ txt(0,4.30,-10.48,8.4,d.fact,W,g,52);
+ const base=group(-2.22,0,-8.65,g);box(0,.3,0,2.65,.6,2.1,NAVY,base);box(0,.64,0,2.78,.12,2.22,G,base);
+ label(0,.36,1.12,2.3,.33,"DEDICATED "+d.year,base,N,W,21);
+ const model=group(0,.71,0,base);model.setAttribute("scale",i===1?"1.35 1.62 1.35":i===0?"1.27 1.43 1.27":"1.08 1.44 1.08");
+ if(i===0){
+  box(0,.19,0,1.0,.38,1,STONE,model);box(0,.47,0,.7,.20,.72,STONE,model);
+  cone(0,1.02,0,.40,.23,.9,"#609a84",model,12);
+  ball(0,1.59,0,.20,"#609a84",model,"1 1.12 .93");
+  box(-.29,1.20,.05,.18,.58,.17,"#609a84",model,"0 0 -22");
+  box(.30,1.64,0,.16,.84,.16,"#609a84",model,"0 0 -24");
+  cyl(.48,2.08,0,.075,.22,G,model);ball(.48,2.26,0,.11,"#f6b943",model,".65 1.45 .65");box(-.29,1.06,.22,.29,.40,.09,"#609a84",model,"0 0 -12");
+  for(let k=0;k<7;k++){let a=(k-3)*.46;cone(Math.sin(a)*.25,1.72+Math.cos(a)*.12,0,.04,0,.26,"#609a84",model,5,p(0,0,-a*57.3))}
+ } else if(i===1){
+  box(0,.06,0,1.32,.12,1.32,STONE,model);cyl(0,1.16,0,.46,2.1,STONE,model,.29,4,"0 45 0");cone(0,2.37,0,.29,0,.32,STONE,model,4,"0 45 0");
+ } else{
+  box(0,.1,0,2.5,.2,1.7,STONE,model);box(0,.24,0,2.28,.10,1.53,STONE,model);box(0,.35,0,2.12,.12,1.41,STONE,model);
+  box(0,1.13,-.58,2.0,1.39,.14,STONE,model);
+  for(let x of [-.89,-.62,.62,.89])cyl(x,1.08,.53,.10,1.35,STONE,model);
+  box(0,1.79,0,2.20,.16,1.52,STONE,model);box(0,1.94,0,2.39,.15,1.63,STONE,model);
+  box(0,.70,-.16,.63,.43,.49,"#aaa794",model);box(0,1.10,-.20,.40,.50,.29,W,model);ball(0,1.45,-.20,.16,W,model);
+  for(let x of [-.15,.15]){box(x,.84,.02,.16,.16,.43,W,model);box(x,.59,.19,.16,.35,.16,W,model);box(x*1.6,1.03,.01,.13,.15,.39,W,model)}
+ }
+ // Photo beside the scale model, above its caption.
+ photo(2.25,2.0,-10.47,i===2?2.9:1.47,i===2?2.175:2.18,i,g);
+ // Central kiosk: challenge appears only after approaching and selecting it.
+ const kiosk=group(0,1.65,-6.1,g);box(0,0,-.13,3.12,2.68,.17,NAVY,kiosk);
+ box(0,1.34,-.04,3.18,.10,.08,G,kiosk);
+ const title=label(0,1.08,0,3.0,.36,"CHALLENGE "+(i+1)+"  |  "+(i===0?"PHOTO RESTORATION":i===1?"CIVIC KNOWLEDGE":"HISTORICAL VOICES"),kiosk,d.theme,W,34);
+ const instruction=label(0,.66,.01,2.9,.43,"Select the CHALLENGE floor marker or press A.",kiosk,NAVY,W,31);
+ const detail=label(0,.11,.02,2.88,.72,"Study the exhibit.\nListen to the clue.\nStart the challenge.",kiosk,NAVY,W,25);
+ const start=button(0,-.48,.03,2.65,.43,"START CHALLENGE",()=>openChallenge(i),kiosk,R,24);
+ const listen=button(-.74,-1.0,.04,1.30,.34,"PLAY CLUE",()=>narrate(d.clue,detail),kiosk,N,16);
+ const back=button(.74,-1.0,.04,1.30,.34,"LOBBY",()=>travel(...plaza),kiosk,B,14);
+ const challenge=group(0,1.68,-5.95,g);
+ box(0,0,-.14,4.45,3.26,.16,NAVY,challenge);box(0,1.62,-.04,4.52,.11,.08,G,challenge);
+ const award=label(0,1.37,.025,3.12,.40,"CHALLENGE "+(i+1),challenge,d.theme,W,22);
+ const timer=label(1.76,1.37,.05,.85,.40,"--:--",challenge,N,G,5);
+ const feedback=label(0,-1.34,.03,4.10,.40,"",challenge,NAVY,W,40);
+ const close=button(1.64,-1.00,.05,.82,.30,"BACK",()=>closeChallenge(i),challenge,N,13);
+ badgePanels.push({award,feedback,instruction,start,detail,challenge,kiosk,listen,close,back,timer});
+ nearControls.push({d,i,instruction,start});
+ // A large collectible-number display remains available when the challenge closes.
+ const reward=group(3.45,1.76,-6.65,g);reward.setAttribute("scale","1.15 1.15 1.15");
+ box(0,0,-.075,1.40,1.94,.15,G,reward);
+ plane(0,0,.012,1.30,1.84,NAVY,reward);
+ const flagTitle=label(0,.71,.024,1.25,.24,"YOUR TEAM DIGIT",reward,N,W,18);
+ const digit=fittedText(0,.12,.045,1.16,.98,"?",G,reward,2);
+ const year=label(0,-.52,.023,1.25,.28,"DEDICATED "+d.year,reward,NAVY,W,17);
+ const rewardState=label(0,-.79,.025,1.24,.23,"LOCKED",reward,R,W,13);
+ digitBoards.push({digit,rewardState,flagTitle});
+
+ visible(challenge,false);
+ pad(...spot(i,-2.4,-6.75),"MODEL",B);pad(...spot(i,2.9,-7.1),"PHOTO",B);pad(...spot(i,0,-1.95),"ENTRANCE",R);
+ // Navigation strip faces the gallery entrance; teleport buttons supplement floor markers.
+ // No menu floating above the challenge; travel via world markers or the wrist.
+}
+data.forEach(room);
+function openChallenge(i){
+ if(!nearExhibit(i)){info("Move to the CHALLENGE marker.");return}
+ guideSignature="";
+ const b=badgePanels[i];visible(b.kiosk,false);visible(b.challenge,true);if(!(mask&(1<<i))&&!challengeClock[i])challengeClock[i]=performance.now();
+ if(mask&(1<<i))textPanel(b.feedback,"Team collected digit "+data[i].number+" | Dedicated "+data[i].year);
+ else textPanel(b.feedback,i===0?"Hold a tile. Drag. Release to swap.":i===1?"Identify the president.":"Listen. Identify the speech.");
+ info(i===0?"Match all six pieces to the reference photo.":i===1?"Choose the correct person to earn a digit.":"Play or read the clue, then choose the speech.");
+}
+function closeChallenge(i){if(i===0&&grabState)releaseTile(grabState.controller,true);visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true);guideSignature=""}
+// A genuine 2-column x 3-row picture puzzle. Each tile has its own UV crop.
+// Use the same source photo on the reference wall and the canvas tiles.
+const pg=badgePanels[0].challenge, order=[4,0,3,5,1,2], tiles=[],textures=[],tileSizeW=.64,tileSizeH=.64;
+let selected=-1,revision={clock:0,author:""},puzzleAuthor=Math.random().toString(36).slice(2,11),remoteHeld=new Map();
+txt(0,.99,.05,4.1,"RESTORE THE PHOTOGRAPH",W,pg,27);
+txt(-1.19,.56,.05,1.45,"Hold. Drag. Release.",W,pg,18);
+const refW=1.03,refH=1.55;
+box(-1.31,-.33,.02,refW+.09,refH+.09,.04,G,pg);
+imagePlane(-1.31,-.33,.06,refW,refH,art[0].texture,pg);
+txt(-1.31,-1.20,.05,1.32,"REFERENCE",W,pg,17);
+function cropTiles(){
+ const c=art[0].canvas;
+ for(let k=0;k<6;k++){
+  const tc=textures[k].image;const sx=(k%2)*c.width/2,sy=Math.floor(k/2)*c.height/3;
+  tc.getContext("2d").drawImage(c,sx,sy,c.width/2,c.height/3,0,0,tc.width,tc.height);textures[k].needsUpdate=true;
+ }
+}
+for(let k=0;k<6;k++){let c=document.createElement("canvas");c.width=c.height=256;let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearFilter;textures.push(t)}
+cropTiles();art[0].update.push(cropTiles);
+for(let i=0;i<6;i++){
+ const x=.22+(i%2)*.69,y=.51-Math.floor(i/2)*.69;
+ const g=group(x,y,.09,pg);const bg=box(0,0,-.028,tileSizeW+.045,tileSizeH+.045,.04,G,g);
+ const im=imagePlane(0,0,.025,tileSizeW,tileSizeH,textures[order[i]],g);tiles.push({im,bg,x,y});im.setAttribute("data-tile",String(i));
+ click(im,()=>{if(!scene.is("vr-mode"))chooseTile(i)});
+}
+function renderTiles(){tiles.forEach((t,i)=>{const mesh=t.im.getObject3D("mesh");mesh.material.map=textures[order[i]];mesh.material.needsUpdate=true;mesh.visible=!(grabState&&grabState.from===i);t.bg.setAttribute("color",(selected===i||grabState?.from===i)?"#3080e3":order[i]===i?"#16805f":G)})}
+function localPuzzle(){return {order:[...order],clock:revision.clock,author:revision.author,hold:grabState?{piece:order[grabState.from],x:grabState.x,y:grabState.y}:null}}
+function validPuzzle(d){return d&&Array.isArray(d.order)&&d.order.length===6&&d.order.every(v=>Number.isInteger(v)&&v>=0&&v<6)&&new Set(d.order).size===6&&Number.isSafeInteger(d.clock)&&d.clock>=0&&typeof d.author==="string"&&d.author.length<=20}
+function newerPuzzle(d){return d.clock>revision.clock||d.clock===revision.clock&&d.author>revision.author}
+function revisePuzzle(){revision={clock:revision.clock+1,author:puzzleAuthor};if(roomNet)roomNet.broadcast()}
+function acceptPuzzle(n,d){if(!validPuzzle(d))return;
+ if(!(mask&1)&&newerPuzzle(d)){if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,...d.order);revision={clock:d.clock,author:d.author};selected=-1;renderTiles();if(order.every((v,i)=>v===i))complete(0)}
+ const h=d.hold;if(h&&Number.isInteger(h.piece)&&h.piece>=0&&h.piece<6&&Number.isFinite(h.x)&&Number.isFinite(h.y)&&Math.abs(h.x)<2.4&&Math.abs(h.y)<2.0&&!(mask&1)){
+  let ghost=remoteHeld.get(n);if(!ghost){ghost=imagePlane(0,0,.205,.65,.65,textures[h.piece],pg);remoteHeld.set(n,ghost)}
+  ghost.getObject3D("mesh").material.map=textures[h.piece];ghost.object3D.position.set(h.x,h.y,.205);
+ }else{const g=remoteHeld.get(n);if(g){g.remove();remoteHeld.delete(n)}}
+}
+function swapTiles(a,b){if(mask&1||a===b)return;const before=order.filter((x,j)=>x===j).length;
+ [order[a],order[b]]=[order[b],order[a]];selected=-1;renderTiles();revisePuzzle();
+ const matched=order.filter((x,j)=>x===j).length;
+ if(matched>before){sfx("good");bothBuzz(.25,65);for(const i of [a,b])if(order[i]===i){tiles[i].bg.setAttribute("color",G);setTimeout(()=>{if(!grabState&&order[i]===i)renderTiles()},450)}}else sfx("tap");
+ if(matched===6)complete(0);else textPanel(badgePanels[0].feedback,matched+" / 6 pieces in place.")}
+function chooseTile(i){if(mask&1)return;if(selected===i){selected=-1;renderTiles();return}if(selected<0){selected=i;renderTiles();textPanel(badgePanels[0].feedback,"Piece selected. Choose a second piece.");return}const first=selected;selected=-1;swapTiles(first,i)}
+button(1.62,.53,.05,.88,.37,"RESET",()=>{if(mask&1)return;if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();revisePuzzle();textPanel(badgePanels[0].feedback,"Hold. Drag. Release.")},pg,N,12);
+const grabGhost=imagePlane(0,0,.26,.67,.67,textures[0],pg);visible(grabGhost,false);
+function getHit(controller){const rc=controller.components?.raycaster;if(!rc)return null;for(const e of (rc.intersectedEls||[])){if(e.classList?.contains("hit"))return e}return null}
+function grabTile(controller,i){if(grabState||mask&1||!nearExhibit(0)||!pg.object3D.visible)return false;const t=tiles[i];if(!t)return false;grabState={controller,from:i,x:t.x,y:t.y,clock:revision.clock,author:revision.author};selected=-1;grabGhost.getObject3D("mesh").material.map=textures[order[i]];grabGhost.object3D.position.set(t.x,t.y,.26);visible(grabGhost,true);renderTiles();buzz(controller,.26,65);textPanel(badgePanels[0].feedback,"Move the piece. Release over a slot.");return true}
+function dragTile(){if(!grabState)return;const ctrl=grabState.controller,rc=ctrl.components?.raycaster?.raycaster?.ray;const q=ctrl.object3D.getWorldQuaternion(new T.Quaternion()),o=worldPos(ctrl),dir=rc?.direction?.clone()||new T.Vector3(0,0,-1).applyQuaternion(q);const local=pg.object3D.worldToLocal(o.clone()),local2=pg.object3D.worldToLocal(o.clone().add(dir)),d=local2.sub(local);
+ if(Math.abs(d.z)<.001)return;const t=(.26-local.z)/d.z;if(t<=0||t>18)return;const x=Math.max(-.12,Math.min(1.29,local.x+d.x*t)),y=Math.max(-1.13,Math.min(.85,local.y+d.y*t));grabState.x=x;grabState.y=y;grabGhost.object3D.position.set(x,y,.26)}
+function releaseTile(controller,cancel=false){const g=grabState;if(!g||g.controller!==controller)return;if(!cancel)dragTile();grabState=null;visible(grabGhost,false);suppressClickUntil=performance.now()+220;
+ const sameVersion=g.clock===revision.clock&&g.author===revision.author;let best=-1,dist=Infinity;tiles.forEach((t,i)=>{const d=Math.hypot(t.x-g.x,t.y-g.y);if(d<dist){best=i;dist=d}});
+ if(!cancel&&sameVersion&&best>=0&&best!==g.from&&dist<.46){swapTiles(g.from,best);buzz(controller,.42,100)}else{renderTiles();if(!(mask&1))textPanel(badgePanels[0].feedback,"Hold. Drag. Release over a slot.")}if(roomNet)roomNet.broadcast()}
+// Washington: question from the exhibit's plaque and monument shape.
+function quiz(i,question,answers,correct,explanation){
+ const b=badgePanels[i],g=b.challenge;
+ const title=label(0,.89,.055,3.95,.54,question,g,NAVY,W,29);const qBtns=[];
+ answers.forEach((a,j)=>{const btn=button(0,.32-j*.44,.055,3.45,.36,a,()=>{
+  if(j===correct){qBtns.forEach(v=>visible(v,false));visible(title,false);openSealChallenge();textPanel(b.feedback,"Correct. Restore the three gold seals.")}
+  else{sfx("bad");textPanel(b.feedback,"Not quite. Read the exhibit plaque and try again.")}
+ },g,j%2===0?N:B,28);answerPanels.push(btn);qBtns.push(btn)});
+}
+quiz(1,"Who does the Washington Monument honor?",["Thomas Jefferson","George Washington","Abraham Lincoln"],1,"George Washington, the first U.S. president.");
+const seals=group(0,0,.07,badgePanels[1].challenge),sealTargets=[];let sealStep=0;
+label(0,.90,.01,3.96,.38,"RESTORE THE ARCHIVE SEALS",seals,N,W,28);
+label(0,.51,.02,3.9,.29,"Select the glowing seal: 1, 2, 3.",seals,NAVY,W,26);
+for(let i=0;i<3;i++){const g=group((i-1)*1.18,-.17,.025,seals);const base=cyl(0,0,0,.43,.12,N,g,.43,24,"90 0 0");
+ const face=plane(0,0,.09,.67,.67,"#273591",g);const icon=fittedText(0,0,.13,.58,.58,String(i+1),G,g,2);
+ click(face,()=>hitSeal(i));sealTargets.push({base,face,icon})}
+function openSealChallenge(){visible(seals,true);updateSeals()}
+function updateSeals(){sealTargets.forEach((t,i)=>t.face.setAttribute("material","color",i<sealStep?GREEN:i===sealStep?"#8b6017":N))}
+function hitSeal(i){if(mask&2)return;if(i!==sealStep){sfx("bad");textPanel(badgePanels[1].feedback,"Find the glowing seal.");return}sealStep++;updateSeals();sfx("good");bothBuzz(.32,90);if(sealStep===3)complete(1);else textPanel(badgePanels[1].feedback,"Seal "+sealStep+"/3 restored.")}
+visible(seals,false);
+// Listening challenge: readable transcript and physical-order action.
+const lb=badgePanels[2],lg=lb.challenge;
+const question=label(0,.93,.055,4.02,.42,"Which speech was delivered here in 1963?",lg,NAVY,W,29);
+const lf=label(0,.49,.055,4.04,.48,"Listen to the curator or read the clue.",lg,N,W,30);
+const lbtn=button(-.96,.09,.06,1.78,.33,"PLAY CLUE",()=>{textPanel(lf,"Listen: 1963 | Lincoln Memorial");playVoice("lincoln")},lg,R,17);
+const rbtn=button(.96,.09,.06,1.78,.33,"READ CLUE",()=>{visible(transcript,true);for(const e of lincolnQuestion)visible(e,false)},lg,N,17);
+const lincolnQuestion=[question,lf,lbtn,rbtn];let phraseOrder=0;
+["I Have a Dream","The Gettysburg Address","The First Inaugural Address"].forEach((a,i)=>{const b=button(0,-.27-i*.35,.055,3.5,.30,a,()=>{if(i===0){lincolnQuestion.forEach(e=>visible(e,false));visible(phraseBoard,true);textPanel(lb.feedback,"Correct! Rebuild the title.")}else{sfx("bad");textPanel(lb.feedback,"Try again. Play or read the clue.")}},lg,i===0?N:B,31);lincolnQuestion.push(b)});
+const transcript=group(0,0,.11,lg);
+box(0,0,-.04,4.20,2.34,.11,NAVY,transcript);
+label(0,.92,.03,4.03,.38,"CURATOR'S CLUE",transcript,R,W,22);
+label(0,.14,.04,3.95,1.14,"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",transcript,N,W,32);
+button(-.94,-.73,.05,1.76,.40,"REPLAY",()=>playVoice("lincoln"),transcript,N,15);
+button(.94,-.73,.05,1.76,.40,"BACK TO QUESTION",()=>{visible(transcript,false);lincolnQuestion.forEach(e=>visible(e,true))},transcript,R,17);
+visible(transcript,false);
+const phraseBoard=group(0,0,.13,lg);
+label(0,.89,.01,4.05,.40,"REBUILD THE SPEECH TITLE",phraseBoard,N,W,23);
+const phraseDisplay=label(0,.39,.02,3.90,.52,"___  ___  ___",phraseBoard,NAVY,G,20);
+const phraseBtns=[];
+["HAVE","A DREAM","I"].forEach((word,i)=>{let b=button((i-1)*1.23,-.28,.03,1.12,.54,word,()=>phraseSelect(word,b),phraseBoard,N,10);phraseBtns.push(b)});
+function phraseSelect(word,b){if(mask&4)return;const correct=["I","HAVE","A DREAM"];if(word!==correct[phraseOrder]){sfx("bad");textPanel(lb.feedback,"Try the next word.");return}phraseOrder++;visible(b,false);sfx("good");bothBuzz(.32,90);textPanel(phraseDisplay,correct.slice(0,phraseOrder).join(" "));if(phraseOrder===3)complete(2);else textPanel(lb.feedback,"Choose the next part.")}
+visible(phraseBoard,false);
+// Archive: a real opening, paired sliding panels, keypad, and a separate reward room.
+const doorframe=group(0,0,9.10,world,"0 180 0");
+for(let x of [-1.65,1.65])box(x,1.45,0,.24,2.9,.43,G,doorframe);box(0,2.9,0,3.52,.18,.44,G,doorframe);
+for(let s of [-1,1]){
+ const d=group(s*.78,0,.04,doorframe);box(0,1.40,0,1.55,2.8,.20,N,d);box(0,1.4,.13,1.37,2.60,.04,"#273591",d);box(-s*.55,1.25,.18,.08,.33,.09,G,d);
+ doorParts.push({d,s});
+}
+const lockLabel=label(0,2.52,.20,2.60,.40,"COLLECT 3 DIGITS",doorframe,R,W,18);
+const k=group(-3.15,1.48,8.94,world,"0 180 0");box(0,0,-.08,2.50,2.78,.15,NAVY,k);label(0,1.19,.03,2.35,.30,"ARCHIVE KEYPAD",k,R,W,24);
+const display=label(0,.83,.035,2.25,.50,"_ _ _",k,N,G,5);
+const keyNote=label(0,-1.18,.035,2.35,.47,"Order by dedication year: oldest to newest.",k,NAVY,W,26);
+const exitPad=pad(0,11.5,"ESCAPE",GREEN,()=>unlocked);
+visible(exitPad,false);
+let escapeGate=null;
+function drawCode(){textPanel(display,[0,1,2].map(i=>code[i]||"_").join(" "))}
+function key(v){
+ if(!at(-3.15,8.94,5.0)){info("Travel to the archive keypad first.");return}
+ if(unlocked){textPanel(keyNote,"OPEN | Enter the reward room.");return}
+ if(v==="CLEAR"){code="";drawCode();return}
+ if(v==="ENTER"){
+  if((mask&7)!==7){textPanel(keyNote,"LOCKED: collect all 3 digits first.");info("Finish the remaining gallery challenges.");sfx("bad");return}
+  if(code.length!==3){textPanel(keyNote,"Enter three digits.");return}
+  // Order by year: Washington 1885 (4), Liberty 1886 (7), Lincoln 1922 (9).
+  if(code!=="479"){code="";drawCode();textPanel(keyNote,"TRY AGAIN: oldest to newest.");info("Incorrect code. Compare the dedication years.");sfx("bad");return}
+  mergeMask(mask|8);if(roomNet)roomNet.broadcast();return;
+ }
+ if(code.length<3){code+=v;drawCode()}
+}
+["1","2","3","4","5","6","7","8","9","CLEAR","0","ENTER"].forEach((v,i)=>button((i%3-1)*.72,.46-Math.floor(i/3)*.39,.06,.66,.34,v,()=>key(v),k,v==="ENTER"?R:N,v.length>2?12:9));
+escapeGate=button(0,1.15,.23,2.1,.36,"ENTER ARCHIVE",()=>{if(unlocked){travel(0,11.5);celebrate()}else info("Unlock the archive first.")},doorframe,GREEN,18);
+visible(escapeGate,false);
+const vault=group(0,0,0);box(0,-.14,12.25,9.5,.26,6.15,I,vault);box(0,4.15,12.25,9.5,.16,6.15,NAVY,vault);
+box(-4.75,2.0,12.25,.2,4,6.15,"#273591",vault);box(4.75,2,12.25,.2,4,6.15,"#273591",vault);box(0,2,15.32,9.5,4,.2,NAVY,vault);
+for(let x of [-3.9,3.9])flag(x,2.35,15.18,vault,"0 180 0");
+const stage=group(0,0,13.8,vault);cyl(0,.23,0,1.6,.46,N,stage,1.6,32);cyl(0,.49,0,1.49,.08,G,stage,1.49,32);
+const cup=group(0,.57,0,stage);box(0,.08,0,.8,.16,.8,NAVY,cup);box(0,.18,0,.54,.08,.54,G,cup);cyl(0,.40,0,.13,.40,G,cup);
+cone(0,.81,0,.23,.49,.53,G,cup,24);cyl(0,1.10,0,.50,.08,"#f7d890",cup,.50,24);cyl(0,1.13,0,.43,.025,"#6e4e16",cup,.43,24);
+for(let side of [-1,1])el("a-torus",{position:p(side*.46,.91,0),radius:.24,radiusTubular:.035,segmentsRadial:10,segmentsTubular:18,color:G},cup);
+cup.setAttribute("animation__spin",{property:"rotation",to:"0 360 0",loop:true,dur:16000,easing:"linear"});
+const celebration=group(0,2.57,15.16,vault,"0 180 0");label(0,0,0,6.2,1.2,"MISSION COMPLETE!\nAmerican Heritage Explorers",celebration,N,W,29);
+txt(0,-.87,.035,5.6,"You restored the exhibits, unlocked the archive, and escaped together.",W,celebration,42);
+const stars=group(0,0,13.5,vault);
+for(let i=0;i<12;i++){const a=i*Math.PI/6;const st=star(Math.cos(a)*1.45,1.8+(i%3)*.28,Math.sin(a)*.80,.115,i%2?G:W,stars);st.setAttribute("animation",{property:"position",dir:"alternate",loop:true,to:p(Math.cos(a)*1.45,2.15+(i%3)*.28,Math.sin(a)*.80),dur:950+i*53,easing:"easeInOutSine"})}
+visible(stars,false);
+const returnStand=group(0,1.05,15.11,vault,"0 180 0");button(0,0,0,2.4,.40,"RETURN TO LOBBY",()=>travel(...plaza),returnStand,R,24);
+function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;visible(stars,true);visible(trophyTarget,true);visible(holdSign,true);bothBuzz(.65,240);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if(voiceOn)playVoice("complete")}}
+function progress(){for(let i=0;i<3;i++){
+ const b=badgePanels[i],solved=!!(mask&(1<<i));
+ set(digitBoards[i].digit,solved?String(data[i].number):"?");textPanel(digitBoards[i].rewardState,solved?"COLLECTED":"LOCKED");digitBoards[i].rewardState.children[0].setAttribute("material","color",solved?GREEN:R);
+ if(solved){textPanel(b.award,"DIGIT "+data[i].number+"  |  "+data[i].year);textPanel(b.feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year);textPanel(b.detail,"DIGIT "+data[i].number+" | "+data[i].year+" | Team collected");textPanel(b.start,"REVISIT CHALLENGE")}
+ else{textPanel(b.award,"CHALLENGE "+(i+1));textPanel(b.start,"START CHALLENGE")}
+ }
+ const count=[1,2,4].filter(x=>mask&x).length;const collected=data.map((d,i)=>d.short+" "+((mask&(1<<i))?d.number:"?")).join("    ");
+ textPanel(digitPanel,collected);$("progress").textContent=count+"/3 digits";
+ for(let i=0;i<3;i++){const d=$("digit-"+i);if(d){d.textContent=mask&(1<<i)?data[i].number:"?";d.parentElement.classList.toggle("collected",!!(mask&(1<<i)))}}
+ guideSignature="";
+ textPanel(teamHint,count===3?"All digits collected. Order them by dedication date.":"Share each digit and year with your team.");
+ if((mask&15)===15&&!unlocked){unlocked=true;for(const {d,s} of doorParts)d.setAttribute("animation__open",{property:"position",to:p(s*2.48,0,.04),dur:1100,easing:"easeInOutQuad"});
+ textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"OPEN");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win");if(narrators[narrator]?.kind!=="legacy")playVoice("unlocked")}
+}
+function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if((mask&1)&&!(before&1)){if(grabState)releaseTile(grabState.controller,true);order.splice(0,6,0,1,2,3,4,5);renderTiles()}if(mask!==before)progress()}
+function complete(i){const bit=1<<i,was=!!(mask&bit);if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}mergeMask(mask|bit);if(!was){sfx("good");bothBuzz(.48,150);digitReward(i);info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
+// Direction, persistent digit collection and guided next objective.
+// No forced camera turns. The small VR guide is attached below the central field of view.
+function locationName(pos){
+ if(pos.z>10.25)return "REWARD ROOM";
+ if(pos.z>6.0&&Math.abs(pos.x)<8)return "ARCHIVE";
+ const index=galleryIndex(pos);
+ return index<0?"LOBBY":data[index].short+" GALLERY";
+}
+function directionTo(x,z,cam){
+ if(Math.hypot(x-cam.x,z-cam.z)<.3)return "HERE";
+ const v=new T.Vector3(x-cam.x,0,z-cam.z);
+ const q=head.object3D.getWorldQuaternion(new T.Quaternion());v.applyQuaternion(q.invert());
+ const a=Math.atan2(v.x,-v.z)*180/Math.PI;
+ if(Math.abs(a)<32)return "AHEAD";
+ if(Math.abs(a)>142)return "TURN AROUND";
+ return a>0?"LOOK RIGHT":"LOOK LEFT";
+}
+function guidePlan(){
+ const pos=worldPos(head),loc=locationName(pos),pending=data.map((d,i)=>i).filter(i=>!(mask&(1<<i)));
+ const cur=galleryIndex(pos);
+ if(escaped)return {loc,step:"MISSION COMPLETE",detail:pos.z>10.25?"Look toward the trophy.":"Your team earned the trophy.",action:pos.z>10.25?"TROPHY":"TROPHY ROOM",target:pos.z>10.25?[0,12.25]:null,run:()=>travel(0,12.25)};
+ if(unlocked){
+  if(at(0,7.25,2.8))return {loc,step:"ENTER THE ARCHIVE",detail:directionTo(0,9.10,pos)+" | Green door marker",action:"ESCAPE",target:exitSpot,run:()=>{travel(...exitSpot);celebrate()}};
+  return {loc,step:"ARCHIVE UNLOCKED",detail:"Travel to the open archive.",action:"GO TO EXIT",target:[0,7.25],run:()=>travel(0,7.25)};
+ }
+ if(!pending.length){
+  if(at(-3.15,8.94,3.45))return {loc,step:"FINAL CODE",detail:directionTo(-3.15,8.94,pos)+" | Order digits by year.",action:"KEYPAD",target:keypad,run:()=>info("Oldest to newest. Enter the code.")};
+  return {loc,step:"3 / 3 DIGITS COLLECTED",detail:"Go to the archive keypad.",action:"GO TO KEYPAD",target:keypad,run:()=>travel(...keypad)};
+ }
+ const i=cur>=0&&pending.includes(cur)?cur:pending[0],d=data[i],active=badgePanels[i].challenge.object3D.visible;
+ if(cur===i&&active&&nearExhibit(i)){
+  return {loc,step:"CHALLENGE "+(i+1)+" | "+d.short,detail:directionTo(...spot(i,0,-5.95),pos)+" | "+(i===0?"Hold. Drag. Release.":i===1?"Choose the correct answer.":"Listen, then choose the speech."),action:"HELP",target:spot(i,0,-4.05),run:()=>{info(i===0?"Hold. Drag. Release. Match the photo.":i===1?"Identify the president.":"Listen. Identify the speech.");if(i===2)playVoice("lincoln")}}
+ }
+ if(cur===i&&nearExhibit(i))return {loc,step:"START CHALLENGE "+(i+1),detail:directionTo(...spot(i,0,-5.95),pos)+" | Select START CHALLENGE.",action:"OPEN",target:spot(i,0,-4.05),run:()=>openChallenge(i)};
+ return {loc,step:"NEXT: GALLERY "+(i+1)+" | "+d.short,detail:"Follow the golden path.",action:"TRAVEL",target:spot(i,0,-4.05),run:()=>travelGallery(i)};
+}
+function nextObjective(){wakeAudio();guidePlan().run();guideSignature="";refreshGuide(true)}
+function toggleGuide(){wristForcedUntil=wristForcedUntil>Date.now()?0:Date.now()+6000;guideSignature="";refreshGuide(true)}
+// Start directory directly in front of the spawn point.
+const directory=group(-3.5,1.42,4.65,world,"0 90 0");directory.setAttribute("scale","0.76 0.76 0.76");
+box(0,0,-.08,5.75,2.65,.18,NAVY,directory);
+box(0,1.26,.015,5.75,.10,.08,G,directory);
+label(0,1.02,.035,5.55,.38,"YOUR MISSION  |  START HERE",directory,R,W,26);
+txt(0,.60,.06,5.16,"1. EXPLORE  >  2. COLLECT  >  3. UNLOCK  >  4. ESCAPE",G,directory,42);
+txt(0,.22,.06,5.17,"Visit each gallery. Complete its challenge to collect one digit. Keep the dedication year with every digit.",W,directory,50);
+const lobbyStatus=label(0,-.24,.055,5.22,.36,"0 / 3 DIGITS | Choose a gallery.",directory,N,W,34);
+const directoryButtons=[];
+data.forEach((d,i)=>{
+ const buttonEntry=button((i-1)*1.76,-.77,.06,1.65,.50,"0"+(i+1)+"  "+d.short,()=>travelGallery(i),directory,i===2?R:N,19);
+ directoryButtons.push(buttonEntry);
+});
+button(-1.35,-1.14,.06,2.50,.30,"GUIDED NEXT",nextObjective,directory,R,23);
+button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory,N,23);
+// Compact in-headset mission card; never moves the viewer or forces a turn.
+const guideRoot=group(0,0,0,world);guideRoot.id="wrist-guide";guideRoot.setAttribute("scale","0.58 0.58 0.58");
+plane(0,0,0,1.24,.43,NAVY,guideRoot);
+plane(0,.205,.005,1.24,.022,R,guideRoot);
+const guideToast=label(0,.272,.009,1.24,.102,"",guideRoot,"#273591",W,45);
+visible(guideToast,false);
+const guideLocation=fittedText(0,.153,.018,1.13,.06,"LOBBY | EXPLORER GUIDE",G,guideRoot,28);
+const guideStep=fittedText(0,.087,.018,1.14,.065,"NEXT: GALLERY 1",W,guideRoot,25);
+const guideDetail=fittedText(0,.020,.018,1.12,.06,"Follow the golden lights.",W,guideRoot,35);
+const hudDigits=[];
+for(let i=0;i<3;i++){
+ const cell=group((i-1)*.383,-.075,.016,guideRoot);plane(0,0,0,.354,.115,N,cell);
+ const title=txt(-.075,.002,.013,.21,data[i].short,W,cell,15);
+ const value=fittedText(.108,.016,.022,.14,.075,"?",G,cell,2);
+ const date=fittedText(.108,-.038,.022,.13,.04,String(data[i].year),W,cell,5);
+ hudDigits.push({cell,value,date});
+}
+const guideGo=button(-.309,-.164,.020,.554,.073,"A: NEXT",nextObjective,guideRoot,R,19);
+const guideReplay=button(.301,-.164,.020,.55,.073,"B: REPLAY CLUE",()=>playVoice(lastCue),guideRoot,N,19);
+const guideHelp=label(0,-.244,.009,1.24,.05,"LOWER WRIST TO HIDE",guideRoot,NAVY,G,34);
+guideUI={g:guideRoot,loc:guideLocation,step:guideStep,detail:guideDetail,digits:hudDigits,go:guideGo,replay:guideReplay};
+visible(guideRoot,false);
+function refreshGuide(force=false){
+ const plan=guidePlan(),count=[1,2,4].filter(x=>mask&x).length;
+ const signature=[plan.loc,plan.step,plan.detail,plan.action,mask,escaped,guideEnabled,Date.now()<messageUntil?lastMessage:""].join("|");
+ if(!force&&signature===guideSignature)return;guideSignature=signature;
+ $("location-now").textContent=plan.loc;
+ $("objective").textContent=plan.step;
+ $("objective-detail").textContent=plan.detail;
+ $("next-objective").textContent=plan.action;
+ $("stage").textContent=escaped?"COMPLETE":unlocked?"ESCAPE":count===3?"UNLOCK":"EXPLORE & COLLECT";
+ const stages=$("stage-list");if(stages){stages.querySelectorAll("[data-stage]").forEach(e=>{
+  const n=Number(e.dataset.stage),active=escaped?4:unlocked?3:count===3?2:count>0?1:0;
+  e.classList.toggle("active",n===active);e.classList.toggle("done",n<active);
+ })}
+ textPanel(lobbyStatus,count+" / 3 DIGITS | "+(escaped?"Mission complete.":unlocked?"Archive open.":count===3?"Go to the archive keypad.":"Choose a gallery."));
+ directoryButtons.forEach((b,i)=>textPanel(b,(mask&(1<<i)?"DONE: ":"0"+(i+1)+"  ")+data[i].short));
+ set(guideLocation,plan.loc+"  |  "+count+"/3 DIGITS");
+ set(guideStep,plan.step);
+ set(guideDetail,plan.detail);
+ hudDigits.forEach((e,i)=>{set(e.value,mask&(1<<i)?String(data[i].number):"?");e.cell.children[0].setAttribute("material","color",mask&(1<<i)?GREEN:N)});
+ textPanel(guideGo,"A: "+plan.action);
+ const showToast=Date.now()<messageUntil&&!!lastMessage;
+ if(showToast){textPanel(guideToast,lastMessage.slice(0,95));visible(guideToast,true)}else visible(guideToast,false);
+}
+// Make orientation shortcuts available on the Meta Touch controllers.
+right.addEventListener("abuttondown",nextObjective);
+right.addEventListener("bbuttondown",()=>playVoice(lastCue));
+left.addEventListener("xbuttondown",toggleGuide);
+left.addEventListener("ybuttondown",()=>chooseVoice(narrator+1,true));
+
+// World-based navigation. Lights are stable and gently flow; no flashing or full-screen HUD.
+const pathLights=Array.from({length:44},()=>{const g=group(0,.045,0);const light=plane(0,0,0,.19,.45,G,g,"-90 0 0");visible(g,false);return {g,light}});
+const beacon=group(0,0,0);
+const halo=el("a-ring",{position:"0 .065 0",rotation:"-90 0 0",radiusInner:.59,radiusOuter:.77,material:"shader:flat;color:"+G+";side:double"},beacon);
+halo.setAttribute("animation__pulse",{property:"scale",from:"1 1 1",to:"1.13 1.13 1.13",dir:"alternate",loop:true,dur:1250,easing:"easeInOutSine"});
+cyl(0,.42,0,.025,.84,G,beacon,.025,8);ball(0,.87,0,.065,G,beacon);visible(beacon,false);
+let routeKey="",routeCount=0;
+function routeUpdate(time,cam){
+ const plan=guidePlan(),target=plan.target;
+ if(!target){if(beacon.object3D.visible)visible(beacon,false);if(routeCount){pathLights.forEach(x=>visible(x.g,false));routeCount=0}routeKey="";return}
+ const key=target.join(",")+"|"+Math.round(cam.x*2)+","+Math.round(cam.z*2);
+ if(key!==routeKey){routeKey=key;beacon.object3D.position.set(target[0],0,target[1]);visible(beacon,true);
+  const pts=[[cam.x,cam.z]],from=galleryIndex(cam),to=galleryIndex({x:target[0],z:target[1]});
+  if(from>=0&&from!==to)pts.push(spot(from,0,-.8));
+  if(from!==to&&!(cam.z>6&&target[1]>6))pts.push([0,0]);
+  if(to>=0&&from!==to)pts.push(spot(to,0,-.8));
+  pts.push(target);let used=0;
+  for(let j=0;j<pts.length-1;j++){const [x,z]=pts[j],[xx,zz]=pts[j+1],dx=xx-x,dz=zz-z,len=Math.hypot(dx,dz);
+   for(let d=.6;d<len-.22&&used<pathLights.length;d+=.76){const l=pathLights[used++];l.g.object3D.position.set(x+dx*d/len,.046,z+dz*d/len);l.g.object3D.rotation.y=Math.atan2(dx,dz);visible(l.g,true)}
+  }
+  routeCount=used;for(let k=used;k<pathLights.length;k++)visible(pathLights[k].g,false)
+ }
+ const pulse=Math.floor(time/170)%Math.max(1,routeCount);
+ for(let i=0;i<routeCount;i++){const c=(i===pulse||i===(pulse+1)%routeCount)?"#fff3bc":G;if(pathLights[i].last!==c){pathLights[i].light.setAttribute("material","color",c);pathLights[i].last=c}}
+}
+function xrSession(){return scene.renderer?.xr?.getSession?.()||null}
+function hasController(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand)}
+function wristUpdate(cam){
+ const pos=worldPos(left),dist=cam.distanceTo(pos),forward=new T.Vector3(0,0,-1).applyQuaternion(head.object3D.getWorldQuaternion(new T.Quaternion()));
+ const delta=pos.clone().sub(cam),raised=pos.y>=cam.y-.48&&pos.y<cam.y+.30&&dist>.22&&dist<1.02&&delta.dot(forward)>.10;
+ const should=!!xrSession()&&hasController("left")&&(raised||wristForcedUntil>Date.now());
+ if(guideRoot.object3D.visible!==should)visible(guideRoot,should);
+ if(should){guideRoot.object3D.position.copy(pos);guideRoot.object3D.position.y+=.10;guideRoot.object3D.lookAt(cam)}
+}
+// Short gold token flight from the completed exhibit to the wrist.
+const rewardFX=group(0,0,0);const rewardDisk=cyl(0,0,0,.19,.07,G,rewardFX,.19,24,"90 0 0");
+const rewardText=txt(0,0,.05,.30,"?",NAVY,rewardFX,2);
+visible(rewardFX,false);let rewardFlight=null;
+function digitReward(i){const [x,z]=spot(i,0,-5.8);rewardFlight={at:performance.now(),from:new T.Vector3(x,1.65,z),i};set(rewardText,String(data[i].number));visible(rewardFX,true)}
+function updateReward(time,cam){
+ if(!rewardFlight)return;const t=Math.min(1,(performance.now()-rewardFlight.at)/1000),target=hasController("left")?worldPos(left):cam.clone().add(new T.Vector3(0,-.35,0));const from=rewardFlight.from;
+ rewardFX.object3D.position.copy(from).lerp(target,t);rewardFX.object3D.position.y+=Math.sin(Math.PI*t)*.7;rewardFX.object3D.lookAt(cam);
+ if(t===1){visible(rewardFX,false);rewardFlight=null;wristForcedUntil=Date.now()+1800}
+}
+// Grab a miniature of the team trophy. The central trophy stays on its pedestal.
+const trophyHand=group(0,0,0);trophyHand.setAttribute("scale","0.24 0.24 0.24");
+box(0,0,0,.74,.15,.74,NAVY,trophyHand);cyl(0,.28,0,.13,.45,G,trophyHand);
+cone(0,.72,0,.23,.49,.53,G,trophyHand,24);cyl(0,1,0,.5,.08,"#f7d890",trophyHand,.50,24);
+for(let side of [-1,1])el("a-torus",{position:p(side*.46,.81,0),radius:.24,radiusTubular:.035,segmentsRadial:10,segmentsTubular:18,color:G},trophyHand);
+visible(trophyHand,false);
+const trophyTarget=box(0,1.30,13.8,1.4,1.7,1.4,G);
+trophyTarget.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});
+trophyTarget.setAttribute("data-interactive","true");trophyTarget.setAttribute("data-trophy","true");trophyTarget.classList.add("hit");visible(trophyTarget,false);
+const holdSign=group(0,1.95,13.10);label(0,0,0,2.4,.35,"HOLD TRIGGER TO LIFT",holdSign,NAVY,W,23);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
+function grabTrophy(controller){if(!unlocked||!at(0,13.8,3.1)||trophyHold||grabState)return;trophyHold=controller;visible(trophyHand,true);buzz(controller,.55,140);sfx("good");info("HERITAGE EXPLORER | Trophy earned!")}
+function releaseTrophy(){if(!trophyHold)return;trophyHold=null;visible(trophyHand,false);suppressClickUntil=performance.now()+220}
+function updateTrophy(){if(!trophyHold)return;const q=trophyHold.object3D.getWorldQuaternion(new T.Quaternion());const hand=worldPos(trophyHold);trophyHand.object3D.position.copy(hand.add(new T.Vector3(0,0,-.14).applyQuaternion(q)));trophyHand.object3D.quaternion.copy(q)}
+for(const controller of [left,right]){
+ controller.addEventListener("triggerdown",()=>{if(!xrSession())return;const hit=getHit(controller);if(!hit)return;wakeAudio();
+  if(hit.hasAttribute("data-tile"))grabTile(controller,Number(hit.getAttribute("data-tile")));
+  else if(hit===trophyTarget)grabTrophy(controller)
+ });
+ controller.addEventListener("triggerup",()=>{if(grabState?.controller===controller)releaseTile(controller);if(trophyHold===controller)releaseTrophy()});
+ controller.addEventListener("controllerdisconnected",()=>{if(grabState?.controller===controller)releaseTile(controller,true);if(trophyHold===controller)releaseTrophy()});
+}
+
+// Shared anonymous avatars. Network data is limited to positions, orientation, wave and progress.
+const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
+function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
+function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
+ const fallback=(s)=>[pos[0]+s*.28,pos[1]-.50,pos[2]+.08];
+ return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&left.components["tracked-controls"]?readPos(left):fallback(-1),r:vr&&right.components["tracked-controls"]?readPos(right):fallback(1)}}
+function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=23&&a[1]>=-.5&&a[1]<=4.5&&a[2]>=-23&&a[2]<=23}
+function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7}
+function makeAvatar(n,initial){
+ const g=group(0,0,0),body=group(0,0,0,g),skull=group(0,0,0,g),hands=[group(0,0,0,g),group(0,0,0,g)],color=palette[(n-1)%palette.length];
+ cyl(0,-.46,0,.225,.48,color,body,.185,12);ball(0,-.22,0,.235,color,body,"1 .7 .64");
+ ball(0,0,0,.15,"#c89d77",skull,"1 1.12 .94");box(0,.013,-.135,.235,.11,.06,NAVY,skull);box(0,.014,-.172,.17,.055,.014,color,skull);
+ for(let hand of hands){ball(0,0,0,.084,color,hand,".9 1.15 1");box(0,0,-.05,.07,.10,.095,NAVY,hand)}
+ const name=txt(0,.27,0,1.3,"EXPLORER "+n,W,g,18);name.setAttribute("material","depthTest",true);
+ const state={g,body,skull,hands,name,target:initial,wave:0};avatarMap.set(n,state);
+ g.object3D.position.fromArray(initial.h);skull.object3D.rotation.y=initial.yaw;body.object3D.rotation.y=initial.yaw;
+ for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
+ return state;
+}
+function receive(n,o,remoteMask,wave,puzzle){
+ if(!validPose(o))return;
+ let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));mergeMask(remoteMask);acceptPuzzle(n,puzzle);
+}
+function remove(n){const a=avatarMap.get(n);if(a){a.g.remove();avatarMap.delete(n)}const ghost=remoteHeld.get(n);if(ghost){ghost.remove();remoteHeld.delete(n)}}
+function networkStatus(message,count,id,room){players=count;slot=id;netMessage=message;$("network").textContent=message+" | "+count+"/6 connected"+(id?" | Explorer "+id:"");
+ textPanel(teamPanel,message+" | "+count+"/6 explorers"+(id?" | You: "+id:""));$("room").textContent=room;
+}
+function updateTimers(){for(let i=0;i<3;i++){const b=badgePanels[i],done=!!(mask&(1<<i));if(done){if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}textPanel(b.timer,challengeElapsed[i]?"DONE "+formatTime(challengeElapsed[i]):"DONE")}else if(challengeClock[i]){const remain=challengeLimit[i]-Math.floor((performance.now()-challengeClock[i])/1000);textPanel(b.timer,remain>=0?formatTime(remain):"+"+formatTime(-remain));b.timer.children[0].setAttribute("material","color",remain<0?R:N)}else textPanel(b.timer,formatTime(challengeLimit[i]))}}
+function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
+function tick(time,dt){
+ const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
+ wristUpdate(cam);dragTile();updateTrophy();updateReward(time,cam);
+ for(const a of avatarMap.values()){
+  const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
+  a.hands.forEach((hand,i)=>{let t=new T.Vector3(...(i===0?q.l:q.r)).sub(root.position);
+   if(i===1&&a.wave>Date.now()){t.x+=.13*Math.sin(time*.012);t.y+=.35}
+   hand.object3D.position.lerp(t,alpha);
+  });
+  const target=new T.Vector3(cam.x,root.position.y+.27,cam.z);a.name.object3D.lookAt(target);
+  // A soft bob only for the floating torso; never rotate the viewer.
+  a.body.object3D.position.y=.018*Math.sin(time*.003+a.target.h[0]);
+ }
+ if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
+  updateTimers();
+  routeUpdate(time,cam);updateListener();
+  for(const item of nearControls){const near=nearExhibit(item.i);if(item.wasNear!==near){item.wasNear=near;textPanel(item.instruction,near?"START CHALLENGE":"Follow the gold path.")}const active=near&&badgePanels[item.i].kiosk.object3D.visible;if(item.start.object3D.visible!==active)visible(item.start,active);const bp=badgePanels[item.i];for(const control of [bp.detail,bp.listen,bp.back])if(control.object3D.visible!==near)visible(control,near);if(!near&&bp.challenge.object3D.visible)closeChallenge(item.i)}
+  if(unlocked&&cam.z>10.3&&Math.abs(cam.x)<4.5)celebrate();
+  refreshGuide();
+ }
+}
+AFRAME.registerComponent("heritage-loop",{tick});
+scene.setAttribute("heritage-loop","");
+function start(){
+ if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
+ if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,receive,remove,status:networkStatus});
+ else networkStatus("Solo mode",1,0,"offline");
+}
+$("start").onclick=start;
+let enteringVR=false;
+function enterImmersive(){
+ if(enteringVR||xrSession())return;
+ if(!navigator.xr){$("xr-status").textContent="Immersive VR unavailable. Open in Meta Quest Browser over HTTPS.";return}
+ enteringVR=true;$("xr-status").textContent="Starting immersive VR...";
+ wakeAudio();
+ // The XR request is made in the original click handler, before networking or asynchronous work.
+ try{Promise.resolve(scene.enterVR()).then(()=>{
+  enteringVR=false;
+  if(!xrSession()){if(scene.is("vr-mode"))scene.exitVR();$("xr-status").textContent="This is a flat preview. Use Meta Quest Browser and allow immersive VR.";return}
+  start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);$("xr-status").textContent="Immersive VR active.";
+ }).catch(e=>{enteringVR=false;$("intro").hidden=false;$("xr-status").textContent="VR could not start. Allow immersive VR and try again.";console.warn(e)})}
+ catch(e){enteringVR=false;$("xr-status").textContent="VR could not start. Reload and try again.";console.warn(e)}
+}
+$("vr").onclick=enterImmersive;
+$("music").onclick=musicToggle;
+$("next-objective").onclick=nextObjective;
+$("home").onclick=()=>travel(...plaza);
+$("replay-clue").onclick=()=>playVoice(lastCue);
+$("test-audio").onclick=testSound;
+$("test-audio-small").onclick=testSound;
+$("narrator").onchange=e=>chooseVoice(e.target.value,true);
+$("narrator-small").onchange=e=>chooseVoice(e.target.value,true);
+$("voice-volume").oninput=e=>{voiceVolume=Number(e.target.value);if(activeAudio)activeAudio.volume=voiceVolume};
+initVoicePool();
+$("reconnect").onclick=()=>roomNet&&roomNet.retry();
+$("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (letters and numbers).");if(room&&/^[a-z0-9-]{3,40}$/i.test(room)){const u=new URL(location.href);u.searchParams.set("room",room.toLowerCase());location.href=u.toString()}};
+$("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
+scene.addEventListener("enter-vr",()=>{if(!xrSession())return;start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);visible(guideRoot,false);refreshGuide(true)});
+scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy();document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
+function readyForXR(){if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok;$("xr-status").textContent=ok?"Immersive VR supported. Enter when ready.":"Flat preview only on this device."}).catch(()=>$("xr-status").textContent="Unable to verify immersive VR.");else $("xr-status").textContent="Flat preview only. Use Meta Quest Browser for VR."}
+if(scene.hasLoaded)readyForXR();else scene.addEventListener("loaded",readyForXR,{once:true});
+$("vr2").onclick=enterImmersive;
+window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[plaza,spot(0,0,-4.05),spot(1,0,-4.05),spot(2,0,-4.05),keypad];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="n")nextObjective();if(e.key.toLowerCase()==="h")playVoice(lastCue);if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
+badgePanels.forEach(b=>visible(b.challenge,false));
+nearControls.forEach(b=>{visible(b.start,false);const p=badgePanels[b.i];visible(p.detail,false);visible(p.listen,false);visible(p.back,false)});
+progress();
+networkStatus("Ready to join",1,0,"");
+refreshGuide(true);
+if(new URLSearchParams(location.search).get("qa")==="1")window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head))}}};
+})();
