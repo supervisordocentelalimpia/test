@@ -1,0 +1,24 @@
+name: Heritage Quest telemetry smoke test
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/heritage-telemetry-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submit one clearly labeled anonymous QA event
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENDPOINT=$(node -e 'global.window={};require("./american-landmarks/telemetry/config.js");process.stdout.write(window.HeritageTelemetryConfig.endpoint)')
+          QA_ID="qa-telemetry-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          jq -n --arg id "$QA_ID" '{events:[{id:$id,session:$id,build:"6.0",event:"heartbeat",room:"cevaz-ll-heritage",explorer:0,device:"Desktop",gallery:"",connected:0,detail:"QA integration probe - not attendance"}]}' > /tmp/heritage-event.json
+          curl --silent --show-error --fail --max-time 45 --location --header 'Content-Type: text/plain;charset=UTF-8' --data-binary @/tmp/heritage-event.json "$ENDPOINT" > /tmp/heritage-response.json
+          jq -e '.ok == true and .accepted == 1' /tmp/heritage-response.json
+          echo "Confirmed receiver response for $QA_ID"
