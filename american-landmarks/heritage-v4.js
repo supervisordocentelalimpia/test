@@ -236,20 +236,20 @@ const data=[
  {name:"Statue of Liberty",short:"LIBERTY",center:-10,year:1886,number:7,theme:"#273591",wall:"#294679",
   fact:"A gift from France. Dedicated in New York Harbor in 1886.",clue:"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
   credit:"Photo: National Park Service | Public domain",
-  photo:"https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Statueofliberty_nps.jpg/500px-Statueofliberty_nps.jpg",
-  original:"https://upload.wikimedia.org/wikipedia/commons/c/ce/Statueofliberty_nps.jpg",ratio:1900/2848,
+  photo:"assets/liberty.jpg",
+  original:"https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Statueofliberty_nps.jpg/500px-Statueofliberty_nps.jpg",ratio:1900/2848,
   source:"https://commons.wikimedia.org/wiki/File:Statueofliberty_nps.jpg"},
  {name:"Washington Monument",short:"WASHINGTON",center:0,year:1885,number:4,theme:"#10059f",wall:"#263465",
   fact:"Dedicated in 1885. The obelisk honors George Washington.",
   clue:"This monument honors the first president of the United States. Notice its tall, four-sided shape.",
   credit:"Photo: Ed Brown | Public domain",
-  photo:"https://upload.wikimedia.org/wikipedia/commons/9/99/Washington_Monument.jpg",ratio:407/600,
+  photo:"assets/washington.jpg",original:"https://upload.wikimedia.org/wikipedia/commons/9/99/Washington_Monument.jpg",ratio:407/600,
   source:"https://commons.wikimedia.org/wiki/File:Washington_Monument.jpg"},
  {name:"Lincoln Memorial",short:"LINCOLN",center:10,year:1922,number:9,theme:"#a81739",wall:"#762d43",
   fact:"Dedicated in 1922. The memorial honors Abraham Lincoln, the 16th president.",
   clue:"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",
   credit:"Photo: Miguel Hermoso Cuesta | CC BY-SA 4.0",
-  photo:"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Exterior_Lincoln_Memorial_01.jpg/960px-Exterior_Lincoln_Memorial_01.jpg",original:"https://upload.wikimedia.org/wikipedia/commons/7/7b/Exterior_Lincoln_Memorial_01.jpg",ratio:4/3,
+  photo:"assets/lincoln.jpg",original:"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Exterior_Lincoln_Memorial_01.jpg/960px-Exterior_Lincoln_Memorial_01.jpg",ratio:4/3,
   source:"https://commons.wikimedia.org/wiki/File:Exterior_Lincoln_Memorial_01.jpg"}
 ];
 const stops=[];
@@ -609,7 +609,7 @@ function directionTo(x,z,cam){
 function guidePlan(){
  const pos=worldPos(head),loc=locationName(pos),pending=data.map((d,i)=>i).filter(i=>!(mask&(1<<i)));
  const cur=galleryIndex(pos);
- if(escaped)return {loc,step:"MISSION COMPLETE",detail:"Hold the trophy. Celebrate together.",action:"PLAZA",target:null,run:()=>travel(...plaza)};
+ if(escaped)return {loc,step:"MISSION COMPLETE",detail:pos.z>10.25?"Look toward the trophy.":"Your team earned the trophy.",action:pos.z>10.25?"TROPHY":"RETURN",target:pos.z>10.25?[0,12.25]:null,run:()=>travel(0,12.25)};
  if(unlocked){
   if(at(0,7.25,2.8))return {loc,step:"ENTER THE ARCHIVE",detail:directionTo(0,9.10,pos)+" | Green door marker",action:"ESCAPE",target:exitSpot,run:()=>{travel(...exitSpot);celebrate()}};
   return {loc,step:"ARCHIVE UNLOCKED",detail:"Travel to the open archive.",action:"GO TO EXIT",target:[0,7.25],run:()=>travel(0,7.25)};
@@ -643,7 +643,7 @@ data.forEach((d,i)=>{
 button(-1.35,-1.14,.06,2.50,.30,"GUIDED NEXT",nextObjective,directory,R,23);
 button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory,N,23);
 // Compact in-headset mission card; never moves the viewer or forces a turn.
-const guideRoot=group(0,0,0,world);guideRoot.setAttribute("scale","0.46 0.46 0.46");
+const guideRoot=group(0,0,0,world);guideRoot.id="wrist-guide";guideRoot.setAttribute("scale","0.46 0.46 0.46");
 plane(0,0,0,1.24,.43,NAVY,guideRoot);
 plane(0,.205,.005,1.24,.022,R,guideRoot);
 const guideToast=label(0,.272,.009,1.24,.102,"",guideRoot,"#273591",W,45);
@@ -810,7 +810,7 @@ AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
  if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Visit Gallery 1 or press A / Next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
- if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,receive,remove,status:networkStatus});
+ if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,receive,remove,status:networkStatus});
  else networkStatus("Solo mode",1,0,"offline");
 }
 $("start").onclick=start;
@@ -824,7 +824,7 @@ function enterImmersive(){
  try{Promise.resolve(scene.enterVR()).then(()=>{
   enteringVR=false;
   if(!xrSession()){if(scene.is("vr-mode"))scene.exitVR();$("xr-status").textContent="This is a flat preview. Use Meta Quest Browser and allow immersive VR.";return}
-  start();$("xr-status").textContent="Immersive VR active.";
+  start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);$("xr-status").textContent="Immersive VR active.";
  }).catch(e=>{enteringVR=false;$("intro").hidden=false;$("xr-status").textContent="VR could not start. Allow immersive VR and try again.";console.warn(e)})}
  catch(e){enteringVR=false;$("xr-status").textContent="VR could not start. Reload and try again.";console.warn(e)}
 }
@@ -844,7 +844,8 @@ $("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (lette
 $("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
 scene.addEventListener("enter-vr",()=>{if(!xrSession())return;start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);visible(guideRoot,false);refreshGuide(true)});
 scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy();document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
-if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok;$("xr-status").textContent=ok?"Immersive VR supported. Enter when ready.":"Flat preview only on this device."}).catch(()=>$("xr-status").textContent="Unable to verify immersive VR.");else $("xr-status").textContent="Flat preview only. Use Meta Quest Browser for VR.";
+function readyForXR(){if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok;$("xr-status").textContent=ok?"Immersive VR supported. Enter when ready.":"Flat preview only on this device."}).catch(()=>$("xr-status").textContent="Unable to verify immersive VR.");else $("xr-status").textContent="Flat preview only. Use Meta Quest Browser for VR."}
+if(scene.hasLoaded)readyForXR();else scene.addEventListener("loaded",readyForXR,{once:true});
 $("vr2").onclick=enterImmersive;
 window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[plaza,spot(0,0,-4.05),spot(1,0,-4.05),spot(2,0,-4.05),keypad];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="n")nextObjective();if(e.key.toLowerCase()==="h")playVoice(lastCue);if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
 badgePanels.forEach(b=>visible(b.challenge,false));
@@ -852,5 +853,5 @@ nearControls.forEach(b=>visible(b.start,false));
 progress();
 networkStatus("Ready to join",1,0,"");
 refreshGuide(true);
-if(new URLSearchParams(location.search).get("qa")==="1")window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray()}}};
+if(new URLSearchParams(location.search).get("qa")==="1")window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head))}}};
 })();
