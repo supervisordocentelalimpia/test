@@ -487,12 +487,12 @@ for(let s of [-1,1]){
 }
 const lockLabel=label(0,2.52,.20,2.60,.32,"LOCKED | COLLECT 3 DIGITS",doorframe,R,W,24);
 const k=group(-3.15,1.48,8.94,world,"0 180 0");box(0,0,-.08,2.50,2.78,.15,NAVY,k);label(0,1.19,.03,2.35,.30,"ARCHIVE KEYPAD",k,R,W,24);
-const display=label(0,.83,.035,2.25,.44,"_  _  _",k,N,G,7);
+const display=label(0,.83,.035,2.25,.44,"_ _ _",k,N,G,7);
 const keyNote=label(0,-1.18,.035,2.35,.47,"Order by dedication year: oldest to newest.",k,NAVY,W,26);
 const exitPad=pad(0,11.5,"ESCAPE",GREEN,()=>unlocked);
 visible(exitPad,false);
 let escapeGate=null;
-function drawCode(){textPanel(display,[0,1,2].map(i=>code[i]||"_").join("   "))}
+function drawCode(){textPanel(display,[0,1,2].map(i=>code[i]||"_").join(" "))}
 function key(v){
  if(!at(-3.15,8.94,5.0)){info("Travel to the archive keypad first.");return}
  if(unlocked){textPanel(keyNote,"OPEN | Enter the reward room.");return}
@@ -536,7 +536,7 @@ function progress(){for(let i=0;i<3;i++){
  guideSignature="";
  textPanel(teamHint,count===3?"All digits collected. Order them by dedication date.":"Share each digit and year with your team.");
  if((mask&15)===15&&!unlocked){unlocked=true;for(const {d,s} of doorParts)d.setAttribute("animation__open",{property:"position",to:p(s*2.48,0,.04),dur:1100,easing:"easeInOutQuad"});
- textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"OPEN");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win")}
+ textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"OPEN");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win");if(narrators[narrator]?.kind!=="legacy")playVoice("unlocked")}
 }
 function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if(mask!==before)progress()}
 function complete(i){const bit=1<<i,was=!!(mask&bit);mergeMask(mask|bit);if(!was){sfx("good");info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
@@ -597,6 +597,8 @@ button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory
 const guideRoot=group(0,-.43,-1.42,head);
 plane(0,0,0,1.24,.43,NAVY,guideRoot);
 plane(0,.205,.005,1.24,.022,R,guideRoot);
+const guideToast=label(0,.272,.009,1.24,.102,"",guideRoot,"#273591",W,45);
+visible(guideToast,false);
 const guideLocation=txt(0,.153,.014,1.13,"LOBBY | EXPLORER GUIDE",G,guideRoot,31);
 const guideStep=txt(0,.087,.014,1.14,"NEXT: GALLERY 1",W,guideRoot,27);
 const guideDetail=txt(0,.020,.014,1.12,"Travel to the challenge station.",W,guideRoot,42);
@@ -610,6 +612,7 @@ for(let i=0;i<3;i++){
 }
 const guideGo=button(-.309,-.164,.020,.554,.073,"A: NEXT",nextObjective,guideRoot,R,19);
 const guideReplay=button(.301,-.164,.020,.55,.073,"B: REPLAY CLUE",()=>playVoice(lastCue),guideRoot,N,19);
+const guideHelp=label(0,-.244,.009,1.24,.05,"X: GUIDE  |  Y: VOICE",guideRoot,NAVY,G,34);
 guideUI={g:guideRoot,loc:guideLocation,step:guideStep,detail:guideDetail,digits:hudDigits,go:guideGo,replay:guideReplay};
 visible(guideRoot,false);
 function refreshGuide(force=false){
@@ -632,6 +635,8 @@ function refreshGuide(force=false){
  set(guideDetail,plan.detail);
  hudDigits.forEach((e,i)=>{set(e.value,mask&(1<<i)?String(data[i].number):"?");e.cell.children[0].setAttribute("material","color",mask&(1<<i)?GREEN:N)});
  textPanel(guideGo,"A: "+plan.action);
+ const showToast=Date.now()<messageUntil&&!!lastMessage;
+ if(showToast){textPanel(guideToast,lastMessage.slice(0,95));visible(guideToast,true)}else visible(guideToast,false);
 }
 // Make orientation shortcuts available on the Meta Touch controllers.
 right.addEventListener("abuttondown",nextObjective);
