@@ -503,7 +503,7 @@ function openChallenge(i){
  const b=badgePanels[i];visible(b.kiosk,false);visible(b.challenge,true);if(!(mask&(1<<i))&&!challengeClock[i])challengeClock[i]=performance.now();
  if(mask&(1<<i))textPanel(b.feedback,"Team collected digit "+data[i].number+" | Dedicated "+data[i].year);
  else textPanel(b.feedback,i===0?"Hold a tile. Drag. Release to swap.":i===1?"Identify the president.":"Listen. Identify the speech.");
- info(i===0?"Match all six pieces to the reference photo.":i===1?"Choose the correct person to earn a digit.":"Play or read the clue, then choose the speech.");
+ info(i===0?"Hold, drag and release. Match six pieces.":i===1?"Identify the president, then restore three seals.":"Play or read the clue. Rebuild the speech title.");
 }
 function closeChallenge(i){if(i===0&&grabState)releaseTile(grabState.controller,true);visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true);guideSignature=""}
 // A genuine 2-column x 3-row picture puzzle. Each tile has its own UV crop.
@@ -881,7 +881,7 @@ function canWalk(x,z){
  if(!Number.isFinite(x)||!Number.isFinite(z))return false;
  if(z>=9.0){if(!unlocked)return false;if(z<10.25)return Math.abs(x)<1.38;if(z>15.0||Math.abs(x)>4.36)return false;
   if(Math.hypot(x,z-13.8)<1.64)return false;return true}
- if(z>6.4&&z<9.0)return Math.abs(x)<7.9&&z<8.83;
+ if(z>6.4&&z<9.0)return Math.abs(x)<7.9&&(z<8.80||(unlocked&&Math.abs(x)<1.38));
  const pos={x,z};const i=galleryIndex(pos);
  if(i>=0){const [lx,lz]=localSpot(i,pos);if(Math.abs(lx)>4.43||lz< -10.32)return false;
   if(Math.abs(lx)<2.36&&lz< -5.68&&lz> -6.42)return false;
@@ -921,16 +921,17 @@ function updateMotion(time,dt){
 }
 const comfortBtn=button(-1.22,-.74,.04,2.25,.34,"WALK + TELEPORT",comfortToggle,voiceBoard,N,19);
 function localVoiceStatus(message,enabled,muted,connections){
- const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";
+ const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=!enabled?"Enable team voice":muted?"Unmute microphone":"Mute microphone";
  const b=$("voice-chat");if(b)b.textContent=!enabled?"Enable voice":muted?"Unmute mic":"Mute mic";
  const off=$("voice-off");if(off)off.disabled=!enabled;
  for(const item of voiceControls)textPanel(item,enabled?(muted?"MIC MUTED":"MIC ON"):"ENABLE VOICE");
 }
-function toggleVoice(){if(!roomNet){start();}if(roomNet)roomNet.toggleMute();else info("Voice chat requires a connected room.")}
+function toggleVoice(){connectRoom();if(roomNet)roomNet.toggleMute();else info("Voice chat requires a connected room.")}
 function stopVoice(){roomNet?.disableVoice();info("Voice chat off.")}
 const voiceWorldBtn=button(1.22,-.74,.04,2.25,.34,"ENABLE VOICE",toggleVoice,voiceBoard,R,19);voiceControls.push(voiceWorldBtn);
 const voiceOffBtn=button(0,-1.14,.04,2.45,.28,"DISCONNECT VOICE",stopVoice,voiceBoard,N,20);
-const wristMic=button(0,-.31,.03,1.24,.075,"ENABLE VOICE",toggleVoice,guideRoot,N,20);voiceControls.push(wristMic);
+const wristMic=button(-.30,-.31,.03,.59,.075,"ENABLE VOICE",toggleVoice,guideRoot,N,14);voiceControls.push(wristMic);
+button(.30,-.31,.03,.59,.075,"VOICE OFF",stopVoice,guideRoot,R,14);
 window.addEventListener("keydown",e=>{if(!["INPUT","TEXTAREA","SELECT"].includes(e.target?.tagName)){const k=e.key.toLowerCase();if(["w","a","s","d","shift"].includes(k))keysDown.add(k);if(k==="arrowleft")snapTurn(30);if(k==="arrowright")snapTurn(-30)}});
 window.addEventListener("keyup",e=>keysDown.delete(e.key.toLowerCase()));window.addEventListener("blur",()=>keysDown.clear());
 
@@ -991,6 +992,9 @@ AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
  if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
+ connectRoom();
+}
+function connectRoom(){if(roomNet)return;
  if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus});
  else networkStatus("Solo mode",1,0,"offline");
 }
@@ -1034,5 +1038,5 @@ nearControls.forEach(b=>{visible(b.start,false);const p=badgePanels[b.i];visible
 progress();
 networkStatus("Ready to join",1,0,"");
 refreshGuide(true);
-if(new URLSearchParams(location.search).get("qa")==="1")window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head))}}};
+if(new URLSearchParams(location.search).get("qa")==="1")window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,canWalk,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
 })();
