@@ -1,0 +1,88 @@
+name: Heritage Quest neural narration
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/heritage-neural-audio.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: heritage-neural-audio
+  cancel-in-progress: true
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install neural voice engine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg libsndfile1
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install kokoro==0.9.4 soundfile==0.13.1 transformers==4.51.3
+      - name: Render American English voice pack
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, pathlib, tempfile, subprocess
+          import numpy as np
+          import soundfile as sf
+          import torch
+          from kokoro import KPipeline
+          torch.set_num_threads(3)
+          out = pathlib.Path("american-landmarks/audio")
+          out.mkdir(parents=True, exist_ok=True)
+          pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M", device="cpu")
+          voices = [
+              {"id":"heart","name":"Heart","label":"US female | Neural", "model":"af_heart"},
+              {"id":"bella","name":"Bella","label":"US female | Neural", "model":"af_bella"},
+              {"id":"michael","name":"Michael","label":"US male | Neural", "model":"am_michael"},
+              {"id":"fenrir","name":"Fenrir","label":"US male | Neural", "model":"am_fenrir"},
+          ]
+          cues = {
+              "test":"Welcome, explorers! Your audio is working. Let's discover American history.",
+              "liberty":"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
+              "washington":"This monument honors the first president of the United States. Notice its tall, four-sided shape.",
+              "lincoln":"In nineteen sixty-three, Martin Luther King Junior gave his historic I Have a Dream speech at the Lincoln Memorial.",
+              "complete":"Congratulations, explorers! Mission complete. You escaped the museum together!",
+              "welcome":"Welcome to Heritage Quest. Visit the three galleries and solve each challenge. Remember the year and the digit you collect. Press A on your right controller to travel to your next objective.",
+              "collected":"Excellent! Your team has collected another digit. Check your explorer guide and choose your next challenge.",
+              "archive":"All three digits are collected. Compare the dedication dates. Enter the digits from the oldest monument to the newest, then select Enter.",
+              "unlocked":"The archive is open. Follow the green marker to the reward room.",
+          }
+          with tempfile.TemporaryDirectory() as tmp:
+              wav = pathlib.Path(tmp)/"cue.wav"
+              for v in voices:
+                  for cue,text in cues.items():
+                      segments=[]
+                      for result in pipeline(text, voice=v["model"], speed=0.95):
+                          audio=result.audio
+                          if audio is not None:
+                              if hasattr(audio,"detach"): audio=audio.detach().cpu().numpy()
+                              segments.append(np.asarray(audio,dtype=np.float32).reshape(-1))
+                      if not segments: raise RuntimeError(f"No audio: {v['id']}/{cue}")
+                      wave=np.concatenate(segments)
+                      if not np.all(np.isfinite(wave)) or np.max(np.abs(wave))<0.001: raise RuntimeError("Silent or invalid audio")
+                      sf.write(wav, wave, 24000)
+                      mp3=out/f"{v['id']}-{cue}.mp3"
+                      subprocess.run(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",str(wav),"-af","loudnorm=I=-16:TP=-1.5:LRA=11","-ac","1","-ar","24000","-c:a","libmp3lame","-b:a","64k",str(mp3)],check=True)
+                      duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",str(mp3)]))
+                      assert duration>1 and mp3.stat().st_size>4000
+                      print(v["id"],cue,round(duration,2),flush=True)
+          (out/"neural-voices.json").write_text(json.dumps({"version":1,"engine":"Kokoro-82M","language":"en-US","voices":voices,"cues":list(cues)},indent=2)+"\n")
+          PY
+      - name: Publish verified MP3 files and manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add american-landmarks/audio
+          if ! git diff --cached --quiet; then
+            git commit -m "Add four neural American English voice packs"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
