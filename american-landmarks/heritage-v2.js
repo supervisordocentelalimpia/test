@@ -312,6 +312,7 @@ visible(exitPad,false);
 let escapeGate=null;
 function drawCode(){textPanel(display,[0,1,2].map(i=>code[i]||"_").join("   "))}
 function key(v){
+ if(!at(3.15,8.94,5.0)){info("Travel to the archive keypad first.");return}
  if(unlocked){textPanel(keyNote,"OPEN | Enter the reward room.");return}
  if(v==="CLEAR"){code="";drawCode();return}
  if(v==="ENTER"){
@@ -394,7 +395,7 @@ function tick(time,dt){
   a.body.object3D.position.y=.018*Math.sin(time*.003+a.target.h[0]);
  }
  if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
-  for(const item of nearControls){const near=at(item.d.center,-5.95,4.15);textPanel(item.instruction,near?"Ready. Select START CHALLENGE.":"Approach the blue floor marker.");visible(item.start,near&&badgePanels[data.indexOf(item.d)].kiosk.object3D.visible)}
+  for(const item of nearControls){const near=at(item.d.center,-5.95,4.15);if(item.wasNear!==near){item.wasNear=near;textPanel(item.instruction,near?"Ready. Select START CHALLENGE.":"Approach the blue floor marker.")}const active=near&&badgePanels[data.indexOf(item.d)].kiosk.object3D.visible;if(item.start.object3D.visible!==active)visible(item.start,active)}
   if(unlocked&&cam.z>10.3&&Math.abs(cam.x)<4.5)celebrate();
  }
 }
@@ -416,6 +417,8 @@ scene.addEventListener("exit-vr",()=>{document.body.classList.remove("in-vr");$(
 if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok}).catch(()=>{});
 $("vr2").onclick=()=>$("vr").click();
 window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[[0,4],[-10,-3.9],[0,-3.9],[10,-3.9],[0,7.25]];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
+badgePanels.forEach(b=>visible(b.challenge,false));
+nearControls.forEach(b=>visible(b.start,false));
 progress();
 networkStatus("Ready to join",1,0,"");
 })();
