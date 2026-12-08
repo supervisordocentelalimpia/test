@@ -673,7 +673,7 @@ label(0,-.72,.035,5.5,.34,"You restored the archive together.",celebration,NAVY,
 const stars=group(0,0,24.1,vault);
 for(let i=0;i<12;i++){const a=i*Math.PI/6;const st=star(Math.cos(a)*1.45,1.8+(i%3)*.28,Math.sin(a)*.80,.115,i%2?G:W,stars);st.setAttribute("animation",{property:"position",dir:"alternate",loop:true,to:p(Math.cos(a)*1.45,2.15+(i%3)*.28,Math.sin(a)*.80),dur:950+i*53,easing:"easeInOutSine"})}
 visible(stars,false);
-const returnStand=group(0,1.05,27.30,vault,"0 180 0");button(0,0,0,2.4,.40,"RETURN TO LOBBY",()=>travel(...plaza),returnStand,R,24);
+const returnStand=group(0,1.05,27.30,vault,"0 180 0");button(0,0,0,2.4,.40,"RETURN TO LOBBY",()=>travel(...plaza),returnStand,R,24);pad(0,22.2,"TROPHY",GREEN,()=>unlocked);const carryStand=group(-2.85,1.25,23.0,vault,"0 180 0");button(0,0,0,1.92,.46,"CARRY TROPHY",()=>desktopTrophy(),carryStand,GREEN,15);
 function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;telemetry("escape");visible(stars,true);visible(trophyTarget,!trophyState);visible(holdSign,true);bothBuzz(.65,240);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if(voiceOn)playVoice("complete")}}
 function progress(){for(let i=0;i<3;i++){
  const b=badgePanels[i],solved=!!(mask&(1<<i));
@@ -960,7 +960,7 @@ function updateHands(time){
  for(const [hand,h] of Object.entries(handInputs)){
   const input=sources.find(i=>i.handedness===hand&&i.hand);
   if(input&&frame)handPose(frame,input);
-  else {if(h.valid){if(grabState?.controller===h.proxy)releaseTile(h.proxy,true);if(trophyHold===h.proxy)releaseTrophy(true)}h.valid=false;h.pending=null;h.down=false;if(h.ray.object3D.visible)visible(h.ray,false);if(hand==="left")handWalk=false}
+  else {if(h.valid){if(practiceHold===h.proxy)finishPractice(h.proxy,true);if(grabState?.controller===h.proxy)releaseTile(h.proxy,true);if(trophyHold===h.proxy)releaseTrophy(true)}h.valid=false;h.pending=null;h.down=false;if(h.ray.object3D.visible)visible(h.ray,false);if(hand==="left")handWalk=false}
  }
  if(!gazeMode||!started||!roomReady){if(gazeDot.object3D.visible)visible(gazeDot,false);gazeTarget=null;return}
  if(!gazeDot.object3D.visible)visible(gazeDot,true);
@@ -1035,8 +1035,11 @@ function updateMotion(time,dt){
 }
 const accessBoard=group(-5.35,1.62,7.9,world,"0 90 0");box(0,-.41,-.06,3.48,2.40,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
 const comfortBtn=button(0,.08,.04,3.25,.37,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
+function updateAdmission(){const ready=qaMode||(roomReady&&audioAuthorized);$("start").disabled=!ready;$("vr2").disabled=!ready;$("vr").disabled=!ready;$("permission-status").textContent=qaMode?"QA preview":audioAuthorized?"Audio and microphone authorized.":"Enable audio and microphone to join the experience."}
+async function authorizeAudio(){connectRoom();if(!roomNet&&!qaMode){$("permission-status").textContent="Connecting to room. Retry when ready.";return}const btn=$("enable-voice");btn.disabled=true;$("permission-status").textContent="Allow microphone access in your browser.";
+ try{const audio=wakeAudio(),voice=roomNet?roomNet.enableVoice():Promise.resolve(true);const [ok,granted]=await Promise.all([audio,voice]);audioAuthorized=!!ok&&!!granted;updateAdmission();if(audioAuthorized){$("permission-status").textContent="Audio and microphone ready. Enter the world.";playVoice("test")}else $("permission-status").textContent="Permission or audio unavailable. Allow microphone access and retry."}catch(e){audioAuthorized=false;updateAdmission();$("permission-status").textContent="Audio permission failed. Retry."}finally{btn.disabled=false}}
 function localVoiceStatus(message,enabled,muted,connections,hasMic){
- const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=!hasMic?"Enable microphone":muted?"Unmute microphone":"Mute microphone";
+ const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=audioAuthorized?"Audio and microphone ready":"Enable audio + microphone";
  const b=$("voice-chat");if(b)b.textContent=!hasMic?"Enable microphone":muted?"Unmute mic":"Mute mic";
  const off=$("voice-off");if(off)off.disabled=!enabled;
  for(const item of voiceControls)textPanel(item,hasMic?(muted?"UNMUTE":"MUTE MIC"):"MIC ON");guideSignature="";
@@ -1052,6 +1055,86 @@ button(.255,-.481,.025,.48,.12,"VOICE OFF",stopVoice,guideRoot,R,12);
 const wristComfort=button(0,-.621,.025,1.00,.12,"WALK + TELEPORT",comfortToggle,guideRoot,N,16);
 window.addEventListener("keydown",e=>{if(!["INPUT","TEXTAREA","SELECT"].includes(e.target?.tagName)){const k=e.key.toLowerCase();if(["w","a","s","d","shift"].includes(k))keysDown.add(k);if(k==="arrowleft")snapTurn(30);if(k==="arrowright")snapTurn(-30)}});
 window.addEventListener("keyup",e=>keysDown.delete(e.key.toLowerCase()));window.addEventListener("blur",()=>keysDown.clear());
+
+// Optional experiential onboarding: practice a movement, a selection and a physical pickup.
+const training=group(6,0,-6.0),trainingSign=group(0,2.37,0,training);
+box(0,0,-.10,4.20,1.0,.22,NAVY,trainingSign);label(0,.24,.03,4.0,.40,"EXPLORER ACADEMY",trainingSign,R,W,22);
+const trainStatus=label(0,-.25,.04,4.0,.43,"1 | MOVE TO THE GREEN RING",trainingSign,NAVY,W,27);
+for(const x of [-1.9,1.9])box(x,.9,-.1,.18,1.8,.20,G,training);
+const greenRing=el("a-ring",{position:"6 .042 -4.2",rotation:"-90 0 0",radiusInner:.55,radiusOuter:.68,material:"shader:flat;color:#35b67f;side:double"});
+greenRing.setAttribute("animation__pulse",{property:"scale",from:"1 1 1",to:"1.10 1.10 1.10",dir:"alternate",loop:true,dur:1200,easing:"easeInOutSine"});
+const orbOrigin=new T.Vector3(5.15,1.18,-5.65),orbGoal=new T.Vector3(6.85,1.18,-5.65);
+for(const x of [orbOrigin.x,orbGoal.x]){cyl(x,.49,-5.65,.36,.96,NAVY);cyl(x,.99,-5.65,.39,.10,G)}
+const practiceOrb=ball(orbOrigin.x,orbOrigin.y,orbOrigin.z,.21,"#f5d37a");
+practiceOrb.id="training-orb";practiceOrb.setAttribute("material",{color:"#f5d37a",emissive:"#9c620e",emissiveIntensity:.38,roughness:.3});
+const practiceSlot=cyl(orbGoal.x,1.055,orbGoal.z,.28,.04,"#146443",world,.28,24);
+practiceSlot.id="training-drop";
+const slotLabel=group(orbGoal.x,.69,-5.18);label(0,0,0,.75,.24,"PLACE HERE",slotLabel,NAVY,W,11);
+const trainSkip=button(0,1.34,.03,1.60,.33,"SKIP PRACTICE",()=>{trainingSkipped=true;guideSignature="";info("Practice skipped. Explore the galleries.")},training,R,16);
+const trainDone=button(0,1.34,.03,1.60,.33,"EXPLORE",()=>{trainingSkipped=true;travel(...spot(0,0,-4.05))},training,GREEN,15);visible(trainDone,false);
+let trainingStart=0;
+function trainingProgress(n){if(n<=trainingStep)return;trainingStep=n;guideSignature="";sfx("good");bothBuzz(.24,65);
+ textPanel(trainStatus,n===1?"2 | TOUCH THE GOLD ORB":n===2?"3 | GRAB AND PLACE":"READY! EXPLORE THE MUSEUM");
+ if(n===3){visible(trainSkip,false);visible(trainDone,true);telemetry("heartbeat",{detail:"Training complete",elapsed:trainingStart?Math.round((performance.now()-trainingStart)/1000):0});info("Training complete! You are ready to explore.")}
+}
+function pickPractice(controller){if(trainingStep===0&&at(...trainingSpot,2.6))trainingProgress(1);
+ if(!at(...trainingSpot,3.2)||trainingStep>=3||trainingSkipped||practiceHold)return false;
+ if(trainingStep===1){trainingProgress(2);suppressClickUntil=performance.now()+240;return true}
+ if(trainingStep!==2)return false;practiceHold=controller;practiceSelected=false;buzz(controller,.30,75);info("Move the orb to the green stand. Release.");return true
+}
+function finishPractice(controller,cancel=false){if(practiceHold!==controller)return;practiceHold=null;suppressClickUntil=performance.now()+240;
+ const current=worldPos(practiceOrb),hit=rayHit(controller);
+ if(!cancel&&(current.distanceTo(orbGoal)<.58||hit===practiceSlot)){practiceOrb.object3D.position.copy(orbGoal);trainingProgress(3)}
+ else{practiceOrb.object3D.position.copy(orbOrigin);info("Try again. Release over the green stand.")}
+}
+click(practiceOrb,()=>{if(!at(...trainingSpot,3.2)||trainingSkipped||trainingStep>=3)return;if(trainingStep===0)trainingProgress(1);if(trainingStep===1){trainingProgress(2);return}
+ if(!xrSession()||gazeMode){practiceSelected=true;practiceOrb.setAttribute("material","emissiveIntensity",.9);info("Select the green stand.")}});
+click(practiceSlot,()=>{if(trainingStep===2&&practiceSelected){practiceSelected=false;practiceOrb.object3D.position.copy(orbGoal);trainingProgress(3)}});
+function updateTraining(time,cam){if(trainingSkipped||trainingStep>=3)return;
+ if(started&&trainingStep===0&&Math.hypot(cam.x-trainingSpot[0],cam.z-trainingSpot[1])<1.0){trainingStart=performance.now();trainingProgress(1)}
+ if(practiceHold){const q=practiceHold.object3D.getWorldQuaternion(new T.Quaternion()),pos=worldPos(practiceHold).add(new T.Vector3(0,0,-.24).applyQuaternion(q));practiceOrb.object3D.position.copy(pos)}
+ else if(!practiceSelected)practiceOrb.object3D.position.y=orbOrigin.y+Math.sin(time*.002)*.035;
+}
+// Avatar studio: genuine planar reflection, rendered only close to the mirror.
+const studio=group(-7.6,0,-6.05);
+box(0,1.53,-.13,4.0,3.06,.26,NAVY,studio);box(0,1.53,.02,3.62,2.72,.10,G,studio);
+const mirrorHolder=group(0,1.53,.085,studio);mirrorHolder.id="avatar-mirror";
+let mirrorMesh=null;
+if(window.HeritageReflector){mirrorMesh=new window.HeritageReflector(new T.PlaneGeometry(3.39,2.48),{textureWidth:512,textureHeight:384,multisample:0,color:0xaaaaaa,clipBias:.003});mirrorHolder.setObject3D("mesh",mirrorMesh)}
+else plane(0,0,0,3.39,2.48,"#8fa7c6",mirrorHolder);
+label(0,3.31,.09,3.95,.41,"AVATAR STUDIO",studio,R,W,21);
+const mirrorName=label(0,.15,.09,3.47,.26,"LOOK IN THE MIRROR",studio,NAVY,W,19);
+for(const x of [-2.1,2.1]){box(x,1.4,-.05,.12,2.8,.18,G,studio);ball(x,2.95,.07,.10,"#e8d6a0",studio)}
+// Optional chronological sound challenge, reinforcing the final code logic.
+const garden=group(9,0,8.0,world,"0 180 0");
+box(0,2.2,-.11,4.9,.84,.22,NAVY,garden);label(0,2.36,.025,4.7,.37,"HERITAGE CHIMES",garden,R,W,24);
+const chimeStatus=label(0,1.98,.03,4.7,.30,"RING THE YEARS: OLDEST FIRST",garden,NAVY,W,30);
+let chimeStep=0;const chimeYears=[1886,1922,1885],chimeTones=[523.25,659.25,392.0],chimeMeshes=[],chimeButtons=[];
+function ringChime(i){if(!at(9,8,5.4)){info("Move closer to the chimes.");return}const correct=[2,0,1];if(correct[chimeStep]!==i){chimeStep=0;textPanel(chimeStatus,"TRY AGAIN | OLDEST FIRST");sfx("bad");return}
+ chimeStep++;const b=chimeMeshes[i];b.setAttribute("animation__chime",{property:"rotation",from:"0 0 -8",to:"0 0 8",dir:"alternate",loop:3,dur:180,easing:"easeInOutSine"});tone(chimeTones[i],.55,0,.065,"sine");bothBuzz(.28,70);chimeButtons[i].face.setAttribute("material","color",GREEN);
+ if(chimeStep===3){textPanel(chimeStatus,"EXCELLENT! CHRONOLOGY MASTER");sfx("win");telemetry("heartbeat",{detail:"Bonus chronology challenge complete"});setTimeout(()=>{chimeStep=0;textPanel(chimeStatus,"RING THE YEARS: OLDEST FIRST");chimeButtons.forEach(x=>x.face.setAttribute("material","color",N))},3000)}else textPanel(chimeStatus,chimeStep+"/3 | NEXT YEAR")
+}
+for(let i=0;i<3;i++){const x=(i-1)*1.55;box(x,1.22,-.08,.10,1.20,.16,G,garden);const bell=group(x,1.27,.15,garden);cone(0,0,0,.40,.19,.53,"#d6b66e",bell,24);cyl(0,-.27,0,.41,.07,"#efcf81",bell,.41,24);ball(0,-.35,0,.082,NAVY,bell);chimeMeshes.push(bell);click(bell,()=>ringChime(i));chimeButtons.push(button(x,.56,.06,1.38,.40,String(chimeYears[i]),()=>ringChime(i),garden,N,6))}
+for(const x of [-2.4,2.4])box(x,.75,-.12,.15,1.5,.23,G,garden);
+// Ambient fountain sculpture and garden benches. Static geometry, restrained animation.
+const fountain=group(0,0,-2.6);
+cyl(0,.13,0,1.62,.26,STONE,fountain,1.62,40);cyl(0,.29,0,1.45,.08,"#427fb2",fountain,1.45,40);
+cyl(0,.63,0,.18,.70,G,fountain,.18,16);cyl(0,1.03,0,.62,.12,STONE,fountain,.62,32);cyl(0,1.14,0,.51,.07,"#427fb2",fountain,.51,32);
+for(let i=0;i<8;i++){const a=i*Math.PI/4,x=Math.cos(a)*.40,z=Math.sin(a)*.40;const d=ball(x,1.23,z,.045,"#b2def4",fountain);d.setAttribute("animation__water",{property:"position",from:p(x,1.23,z),to:p(x*2.9,.40,z*2.9),dur:1250+i*63,loop:true,easing:"easeInQuad"})}
+for(const side of [-1,1])for(const z of [-9,5,11]){const bench=group(side*10,0,z,world,p(0,side*90,0));box(0,.50,0,1.85,.15,.48,"#cab89d",bench);box(0,.87,.22,1.85,.54,.11,"#a18d71",bench);for(const x of [-.68,.68])box(x,.24,0,.13,.48,.38,NAVY,bench)}
+// Live wayfinding map: update at 2 Hz, no camera render cost.
+const mapBoard=group(0,1.74,7.3,world,"0 180 0");box(0,0,-.10,4.35,3.10,.22,NAVY,mapBoard);
+const mapCanvas=document.createElement("canvas");mapCanvas.width=1024;mapCanvas.height=760;const mapTex=new T.CanvasTexture(mapCanvas);mapTex.colorSpace=T.SRGBColorSpace;mapTex.minFilter=T.LinearFilter;
+imagePlane(0,.10,.035,4.13,2.80,mapTex,mapBoard);label(0,1.64,.035,4.20,.37,"HERITAGE PARK | LIVE MAP",mapBoard,R,W,26);
+function updateWorldMap(){const c=mapCanvas.getContext("2d"),cx=512,cy=361,scale=10.4;c.fillStyle="#18254a";c.fillRect(0,0,1024,760);c.fillStyle="#e3d6bb";c.beginPath();c.arc(cx,cy,scale*31,0,Math.PI*2);c.fill();
+ function pt(x,z){return [cx+x*scale,cy+z*scale]}function room(x,z,name,color){const [u,v]=pt(x,z);c.fillStyle=color;c.fillRect(u-75,v-25,150,50);c.fillStyle=W;c.font="bold 24px Arial";c.textAlign="center";c.textBaseline="middle";c.fillText(name,u,v)}
+ c.strokeStyle="#a49b88";c.lineWidth=30;c.beginPath();c.moveTo(cx-24*scale,cy);c.lineTo(cx+24*scale,cy);c.moveTo(cx,cy-24*scale);c.lineTo(cx,cy+25*scale);c.stroke();
+ room(-19,0,"LIBERTY","#276a67");room(0,-19,"WASHINGTON","#273591");room(19,0,"LINCOLN","#a81739");room(0,23,"ARCHIVE",NAVY);room(-8,-6,"MIRROR","#426799");room(8,-6,"TRAINING","#146443");room(10,9,"CHIMES","#735522");
+ c.fillStyle="#273591";c.font="bold 26px Arial";c.textAlign="center";c.fillText("PLAZA",cx,cy+58);
+ function dot(pos,color,name){const [u,v]=pt(pos[0],pos[2]);c.fillStyle="#fff";c.beginPath();c.arc(u,v,12,0,Math.PI*2);c.fill();c.fillStyle=color;c.beginPath();c.arc(u,v,9,0,Math.PI*2);c.fill();c.font="bold 19px Arial";c.fillStyle="#101c39";c.fillText(name,u,v-17)}
+ for(const [n,a] of avatarMap)dot(a.target.h,avatars[n-1]?.color||R,avatars[n-1]?.name||String(n));dot(readPos(head),R,"YOU");
+ c.fillStyle=G;c.font="bold 25px Arial";c.fillText("NORTH  •  "+players+"/6 EXPLORERS",512,38);c.fillStyle=W;c.font="22px Arial";c.fillText("Gold markers guide the mission. Explore at your own pace.",512,729);mapTex.needsUpdate=true
+}
 
 // Shared anonymous avatars. Network data is limited to positions, orientation, wave and progress.
 const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
@@ -1084,6 +1167,8 @@ function makeAvatar(n,initial){
  return state;
 }
 // Kenney Mini Characters (CC0) — cached GLBs, animated at runtime. Procedural fallback remains visible until a successful load.
+function setReflectionLayer(a){a.g.object3D.traverse(o=>o.layers.set(2));a.name.object3D.visible=false}
+function ensureLocalAvatar(n){if(!n||localAvatarSlot===n)return;if(localAvatar)localAvatar.g.remove();localAvatar=makeAvatar(n,pose());avatarMap.delete(n);localAvatarSlot=n;localAvatar.local=true;localAvatar.g.id="local-reflection-avatar";setReflectionLayer(localAvatar);localAvatar.g.object3D.visible=false;textPanel(mirrorName,"YOU ARE "+avatars[n-1].name.toUpperCase())}
 function loadAvatarGLB(n,a,profile){
  const holder=group(0,-1.53,0,a.g);holder.object3D.rotation.y=a.target.yaw+Math.PI;holder.id="avatar-model-"+n;
  holder.addEventListener("model-loaded",event=>{
@@ -1099,7 +1184,7 @@ function loadAvatarGLB(n,a,profile){
    a.glb={holder,model,mixer,actions,active:"idle",headBone:model.getObjectByName("head"),armBones:[model.getObjectByName("arm-left"),model.getObjectByName("arm-right")]};
    actions.idle.play();for(const e of [a.body,a.skull,...a.hands,...a.arms.flatMap(x=>[x.upper,x.fore])])visible(e,false);
    const badge=label(0,-.25,-.22,.20,.105,"HQ",holder,profile.color,W,3);badge.setAttribute("rotation","0 180 0");badge.object3D.position.y=1.08;
-   a.g.setAttribute("data-model-ready","true");holder.setAttribute("data-animation","idle");
+   a.g.setAttribute("data-model-ready","true");holder.setAttribute("data-animation","idle");if(a.local)setReflectionLayer(a);
   }catch(err){console.warn("Avatar fallback",n,err);holder.remove()}
  });
  holder.addEventListener("model-error",()=>{holder.remove();console.warn("Avatar GLB unavailable; procedural fallback",n)});
@@ -1131,7 +1216,8 @@ function networkStatus(message,count,id,room,peers=[]){
  $("network").textContent=status;$("room-status").textContent=status;$("room-status").classList.toggle("full",full);
  $("room-roster").textContent=identity?["You: "+identity,...peers.map(n=>avatars[n-1]?.name||"Explorer "+n)].join(" · "):"No slot reserved.";
  textPanel(teamPanel,full?"ROOM FULL":count+"/6 | "+(identity||"Joining"));
- $("room").textContent=room;$("retry-room").hidden=roomReady;$("start").disabled=!roomReady;$("vr2").disabled=!roomReady;$("vr").disabled=!roomReady;
+  $("room").textContent=room;$("retry-room").hidden=roomReady&&peers.length>0;updateAdmission();
+ if(id>0){ensureLocalAvatar(id)}
  if(id>0&&!spawned){spawned=true;const sp=[[0,3.8],[0,.5],[-2.3,1.5],[2.3,1.5],[-2.3,4.5],[2.3,4.5]][id-1];travel(...sp);const angle=Math.atan2(-sp[0],-(2.2-sp[1]));rig.object3D.rotation.y=-angle;rig.object3D.updateMatrixWorld(true)}
  if(before&&!roomReady&&started){started=false;$("intro").hidden=false;if(xrSession())scene.exitVR();info("Connection lost. Rejoin the room.")}
  guideSignature="";
@@ -1141,21 +1227,23 @@ function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2
 function tick(time,dt){
  updateHands(time);updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
  wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);if(dropBtn.object3D.visible!==!!trophyHold)visible(dropBtn,!!trophyHold);
- for(const a of avatarMap.values()){
+ if(localAvatar){const near=cam.distanceTo(new T.Vector3(-7.6,1.53,-6.05))<8;localAvatar.g.object3D.visible=near;if(near){localAvatar.target=pose();localAvatar.g.object3D.position.fromArray(localAvatar.target.h);setReflectionLayer(localAvatar)}}
+ updateTraining(time,cam);
+ const activeAvatars=[...avatarMap.values(),...(localAvatar?.g.object3D.visible?[localAvatar]:[])];for(const a of activeAvatars){
   const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;animateAvatarGLB(a,dt);
   a.hands.forEach((hand,i)=>{let t=new T.Vector3(...(i===0?q.l:q.r)).sub(root.position);
    if(i===1&&a.wave>Date.now()){t.x+=.13*Math.sin(time*.012);t.y+=.35}
    hand.object3D.position.lerp(t,alpha);
   });
   const yaxis=new T.Vector3(0,1,0);a.arms.forEach((arm,i)=>{const shoulder=new T.Vector3(arm.side*.225,-.24,0).applyAxisAngle(yaxis,q.yaw),hand=a.hands[i].object3D.position.clone(),elbow=shoulder.clone().lerp(hand,.52);elbow.y-=.13;function limb(node,p1,p2){const d=p2.clone().sub(p1),len=d.length();node.object3D.position.copy(p1).lerp(p2,.5);node.object3D.scale.set(1,Math.max(.03,len),1);if(len>.001)node.object3D.quaternion.setFromUnitVectors(yaxis,d.normalize())}limb(arm.upper,shoulder,elbow);limb(arm.fore,elbow,hand)});
-  const target=new T.Vector3(cam.x,root.position.y+.32,cam.z);a.name.object3D.lookAt(target);
+  if(!a.local){const target=new T.Vector3(cam.x,root.position.y+.32,cam.z);a.name.object3D.lookAt(target)}
   // A soft bob only for the floating torso; never rotate the viewer.
   const mode=q.mode||0;a.phase+=(dt||16)/1000*(mode===2?10:5.2);const amp=mode===2?.85:mode===1?.48:0;
   a.legs.forEach((leg,i)=>{const cycle=a.phase+i*Math.PI,hip=Math.sin(cycle)*amp;leg.hip.object3D.rotation.x+=(hip-leg.hip.object3D.rotation.x)*alpha;const knee=Math.max(0,-Math.cos(cycle))*amp*.7;leg.knee.object3D.rotation.x+=(knee-leg.knee.object3D.rotation.x)*alpha});
   a.body.object3D.position.y=mode?.018*Math.sin(a.phase*2):0;
  }
  if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
-  updateTimers();
+  updateTimers();if(Math.floor(time/500)!==Math.floor((time-(dt||16))/500))updateWorldMap();
   routeUpdate(time,cam);updateListener();
   for(const item of nearControls){const near=nearExhibit(item.i);if(item.wasNear!==near){item.wasNear=near;textPanel(item.instruction,near?"START CHALLENGE":"Follow the gold path.")}const active=near&&badgePanels[item.i].kiosk.object3D.visible;if(item.start.object3D.visible!==active)visible(item.start,active);const bp=badgePanels[item.i];for(const control of [bp.detail,bp.listen,bp.back])if(control.object3D.visible!==near)visible(control,near);if(!near&&bp.challenge.object3D.visible)closeChallenge(item.i)}
   if(unlocked&&cam.z>18.3&&cam.z<27.4&&Math.abs(cam.x)<6.2)celebrate();
@@ -1165,18 +1253,18 @@ function tick(time,dt){
 AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
- if(started||(!roomReady&&!qaMode))return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
+ if(started||(!qaMode&&(!roomReady||!audioAuthorized)))return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
  connectRoom();roomNet?.listen();telemetry("start");
 }
 function connectRoom(){if(roomNet)return;
  if(qaMode){networkStatus("QA offline",1,1,"qa");return}
- if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus,event:telemetry});
+ if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus,diagnostics:d=>{const e=$("network-details");if(e)e.textContent=d.routes.length?d.routes.map(r=>avatars[r.slot-1].name+": "+r.route+" / "+r.ice).join(" · "):"No remote players yet. Check the room link and Wi-Fi."},event:telemetry});
  else networkStatus("Network library unavailable | reload",0,0,"");
 }
 $("start").onclick=start;$("retry-room").onclick=()=>roomNet?roomNet.retry():connectRoom();$("listen-team").onclick=()=>{connectRoom();roomNet?.listen()};$("download-logs").onclick=()=>window.HeritageTelemetry?.download();setInterval(()=>{if(roomReady)telemetry("heartbeat")},30000);$("gaze-mode").onchange=e=>{gazeMode=e.target.checked};
 let enteringVR=false;
 function enterImmersive(){
- if(enteringVR||xrSession()||(!roomReady&&!qaMode))return;
+ if(enteringVR||xrSession()||(!qaMode&&(!roomReady||!audioAuthorized)))return;
  roomNet?.listen();
  if(!navigator.xr){$("xr-status").textContent="Immersive VR unavailable. Open in Meta Quest Browser over HTTPS.";return}
  enteringVR=true;$("xr-status").textContent="Starting immersive VR...";
@@ -1192,7 +1280,7 @@ function enterImmersive(){
 $("vr").onclick=enterImmersive;
 $("music").onclick=musicToggle;
 $("next-objective").onclick=nextObjective;
-$("home").onclick=()=>travel(...plaza);$("voice-chat").onclick=toggleVoice;$("voice-off").onclick=stopVoice;$("comfort").onclick=comfortToggle;$("enable-voice").onclick=toggleVoice;
+$("home").onclick=()=>travel(...plaza);$("voice-chat").onclick=toggleVoice;$("voice-off").onclick=stopVoice;$("comfort").onclick=comfortToggle;$("enable-voice").onclick=authorizeAudio;
 $("replay-clue").onclick=()=>playVoice(lastCue);
 $("test-audio").onclick=testSound;
 $("test-audio-small").onclick=testSound;
@@ -1204,7 +1292,7 @@ $("reconnect").onclick=()=>roomNet&&roomNet.retry();
 // One shared room per link; no random per-device room switching.
 $("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
 scene.addEventListener("enter-vr",()=>{if(!xrSession())return;start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);visible(guideRoot,false);refreshGuide(true)});
-scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy(true);document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
+scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.controller,true);releaseTrophy(true);if(practiceHold)finishPractice(practiceHold,true);document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
 function readyForXR(){if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok;$("xr-status").textContent=ok?"Immersive VR supported. Enter when ready.":"Flat preview only on this device."}).catch(()=>$("xr-status").textContent="Unable to verify immersive VR.");else $("xr-status").textContent="Flat preview only. Use Meta Quest Browser for VR."}
 if(scene.hasLoaded)readyForXR();else scene.addEventListener("loaded",readyForXR,{once:true});
 $("vr2").onclick=enterImmersive;
@@ -1215,5 +1303,5 @@ progress();
 networkStatus("Joining room",0,0,"");
 if(scene.hasLoaded)connectRoom();else scene.addEventListener("loaded",connectRoom,{once:true});
 refreshGuide(true);
-if(qaMode)window.HeritageQA={spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,canWalk,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,desktopTrophy,updateTrophy,dropTrophy:()=>releaseTrophy(true),get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
+if(qaMode)window.HeritageQA={trainingProgress,updateTraining,canWalk,mirror:()=>mirrorMesh,spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,desktopTrophy,updateTrophy,dropTrophy:()=>releaseTrophy(true),get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),trainingStep,localAvatarReady:!!localAvatar,logoReady:brandImage.getAttribute("data-logo-ready")==="true",timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
 })();
