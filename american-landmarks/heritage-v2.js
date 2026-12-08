@@ -1,0 +1,417 @@
+/* CEVAZ LA LIMPIA — AMERICAN LANDMARKS / HERITAGE QUEST
+ * Three exhibits, photo-tile swap puzzle, shared digits, chronological archive lock.
+ * A-Frame 1.7.0, PeerJS 1.5.5. No accounts, names, microphone, or storage.
+ */
+(function(){
+"use strict";
+const $=id=>document.getElementById(id),scene=$("scene"),world=$("world"),rig=$("rig"),head=$("head"),left=$("left"),right=$("right");
+const T=AFRAME.THREE,N="#10059f",NAVY="#18254a",R="#d40032",B="#3080e3",W="#fffdf7",G="#d6b66e",I="#f4eddb",STONE="#e4dfcf",GREEN="#16764c";
+const palette=[B,R,"#8a5cb9","#208f77","#b36f26","#5268b7"];
+const p=(x,y,z)=>[x,y,z].join(" ");
+let mask=0,unlocked=false,escaped=false,roomNet=null,slot=0,players=1,netMessage="Connecting...",waveUntil=0,code="",started=false;
+let musicOn=true,audioCtx=null,musicTimer=null,scoreIndex=0,voiceOn=true;
+const avatarMap=new Map(),badgePanels=[],nearControls=[],statuses=[],audioButtons=[],musicButtons=[],doorParts=[],answerPanels=[];
+function el(tag,a={},par=world){const e=document.createElement(tag);Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));par.appendChild(e);return e}
+function group(x,y,z,par=world,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot},par)}
+function box(x,y,z,w,h,d,color,par=world,rot="0 0 0"){return el("a-box",{position:p(x,y,z),width:w,height:h,depth:d,color,rotation:rot,material:"roughness:0.88;metalness:0"},par)}
+function plane(x,y,z,w,h,color,par=world,rot="0 0 0"){return el("a-plane",{position:p(x,y,z),rotation:rot,width:w,height:h,material:"shader:flat;color:"+color},par)}
+function cyl(x,y,z,r,h,color,par=world,top=r,segments=12,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot,geometry:{primitive:"cylinder",radius:r,radiusTop:top,height:h,segmentsRadial:segments},material:{color,roughness:.8}},par)}
+function cone(x,y,z,r1,r2,h,color,par=world,segments=12,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot,geometry:{primitive:"cone",radiusBottom:r1,radiusTop:r2,height:h,segmentsRadial:segments},material:{color,roughness:.82}},par)}
+function ball(x,y,z,r,color,par=world,scale="1 1 1"){return el("a-sphere",{position:p(x,y,z),radius:r,color,scale,segmentsWidth:12,segmentsHeight:8},par)}
+function txt(x,y,z,w,value,color=W,par=world,wrap=36,align="center",rot="0 0 0"){
+ return el("a-text",{position:p(x,y,z),rotation:rot,width:w,value,align,color,wrapCount:wrap,baseline:"center",font:"mozillavr",side:"front"},par)
+}
+function set(t,value){t.setAttribute("value",value)}
+function label(x,y,z,w,h,value,par=world,bg=NAVY,fg=W,wrap=32){
+ const g=group(x,y,z,par);plane(0,0,0,w,h,bg,g);g.label=txt(0,0,.018,w*.92,value,fg,g,wrap);return g
+}
+function visible(e,v){e.setAttribute("visible",!!v);e.object3D.visible=!!v}
+function click(e,fn){
+ e.classList.add("hit");let last=0;
+ e.addEventListener("click",ev=>{const now=performance.now();if(now-last<180)return;last=now;if(!e.object3D.visible)return;wakeAudio();fn(ev)});
+ return e;
+}
+function button(x,y,z,w,h,value,fn,par=world,bg=B,wrap=22){
+ const g=group(x,y,z,par);box(0,-.025,-.035,w+.04,h+.04,.07,NAVY,g);box(0,0,-.015,w+.025,h+.025,.06,G,g);
+ const face=plane(0,0,.025,w,h,bg,g);g.face=face;
+ g.label=txt(0,0,.05,w*.89,value,W,g,wrap);
+ const tint=()=>face.setAttribute("material","color",bg);
+ face.addEventListener("mouseenter",()=>face.setAttribute("material","color","#557dbf"));
+ face.addEventListener("mouseleave",tint);
+ click(face,()=>{sfx("tap");fn()});return g;
+}
+function textPanel(e,s){set(e.label,s)}
+function info(s){$("message").textContent=s;for(const panel of statuses)textPanel(panel,s)}
+function tone(freq,dur,delay=0,vol=.045,type="sine"){
+ if(!audioCtx||audioCtx.state!=="running")return;
+ const o=audioCtx.createOscillator(),g=audioCtx.createGain(),start=audioCtx.currentTime+delay;
+ o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(vol,start+.035);g.gain.exponentialRampToValueAtTime(.0001,start+dur);
+ o.connect(g);g.connect(audioCtx.destination);o.start(start);o.stop(start+dur+.03)
+}
+function sfx(kind){if(!audioCtx)return;
+ if(kind==="good"){[523.25,659.25,783.99].forEach((f,i)=>tone(f,.28,i*.09,.055,"triangle"))}
+ else if(kind==="bad"){tone(196,.2,0,.045,"triangle");tone(146.83,.25,.1,.04,"triangle")}
+ else if(kind==="win"){[392,523.25,659.25,783.99,1046.5].forEach((f,i)=>tone(f,.5,i*.15,.07,"triangle"))}
+ else if(kind==="travel"){tone(330,.15,0,.025);tone(495,.15,.07,.02)}
+ else tone(580,.11,0,.028,"triangle");
+}
+const chords=[[130.81,196,261.63,329.63],[110,164.81,220,261.63],[87.31,130.81,174.61,220],[98,146.83,196,246.94]];
+function musicStep(){if(!musicOn||!audioCtx||audioCtx.state!=="running"||document.hidden&&!scene.is("vr-mode"))return;
+ const c=chords[scoreIndex++%chords.length];c.forEach((f,i)=>tone(f,2.5,.15*i,.010,"sine"));tone(c[2]*2,.8,1.3,.009,"triangle");
+}
+function wakeAudio(){
+ if(!audioCtx){try{audioCtx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}}
+ if(audioCtx.state==="suspended")audioCtx.resume().catch(()=>{});
+ if(!musicTimer){musicStep();musicTimer=setInterval(musicStep,3200)}
+}
+function musicToggle(){wakeAudio();musicOn=!musicOn;$("music").textContent=musicOn?"Music: on":"Music: off";musicButtons.forEach(b=>textPanel(b,musicOn?"MUSIC ON":"MUSIC OFF"))}
+function narrate(words,feedback){wakeAudio();
+ textPanel(feedback,words);
+ if(!voiceOn||!("speechSynthesis" in window))return;
+ try{const voices=speechSynthesis.getVoices(),v=voices.find(x=>x.lang.toLowerCase()==="en-us");
+ if(!v)return;const u=new SpeechSynthesisUtterance(words);u.lang="en-US";u.voice=v;u.rate=.91;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}
+}
+const data=[
+ {name:"Statue of Liberty",short:"LIBERTY",center:-10,year:1886,number:7,theme:"#273591",wall:"#294679",
+  fact:"A gift from France. Dedicated in New York Harbor in 1886.",clue:"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
+  credit:"Photo: National Park Service | Public domain",
+  photo:"https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Statueofliberty_nps.jpg/500px-Statueofliberty_nps.jpg",
+  original:"https://upload.wikimedia.org/wikipedia/commons/c/ce/Statueofliberty_nps.jpg",ratio:1900/2848,
+  source:"https://commons.wikimedia.org/wiki/File:Statueofliberty_nps.jpg"},
+ {name:"Washington Monument",short:"WASHINGTON",center:0,year:1885,number:4,theme:"#10059f",wall:"#263465",
+  fact:"Dedicated in 1885. The obelisk honors George Washington.",
+  clue:"This monument honors the first president of the United States. Notice its tall, four-sided shape.",
+  credit:"Photo: Ed Brown | Public domain",
+  photo:"https://upload.wikimedia.org/wikipedia/commons/9/99/Washington_Monument.jpg",ratio:407/600,
+  source:"https://commons.wikimedia.org/wiki/File:Washington_Monument.jpg"},
+ {name:"Lincoln Memorial",short:"LINCOLN",center:10,year:1922,number:9,theme:"#a81739",wall:"#762d43",
+  fact:"Dedicated in 1922. The memorial honors Abraham Lincoln, the 16th president.",
+  clue:"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",
+  credit:"Photo: Miguel Hermoso Cuesta | CC BY-SA 4.0",
+  photo:"https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Exterior_Lincoln_Memorial_01.jpg/960px-Exterior_Lincoln_Memorial_01.jpg",ratio:4/3,
+  source:"https://commons.wikimedia.org/wiki/File:Exterior_Lincoln_Memorial_01.jpg"}
+];
+const stops=[];
+function pad(x,z,name,kind=B,allowed=()=>true){
+ const g=group(x,.028,z);cyl(0,0,0,.48,.045,NAVY,g, .48,24);
+ cyl(0,.028,0,.42,.018,kind,g,.42,24);const ring=el("a-ring",{position:"0 .045 0",rotation:"-90 0 0",radiusInner:.31,radiusOuter:.38,material:"shader:flat;color:#fffdf7;side:double"},g);
+ const hit=plane(0,.053,0,.86,.86,kind,g,"-90 0 0");hit.setAttribute("material",{shader:"flat",color:kind,transparent:true,opacity:0.001,depthWrite:false});
+ txt(0,.064,.64,1.5,name,W,g,17,"center","-90 0 0");
+ click(hit,()=>{if(allowed())travel(x,z);else info("The archive is still locked.")});
+ stops.push({x,z,name,allowed});return g;
+}
+function worldPos(e){return e.object3D.getWorldPosition(new T.Vector3())}
+function travel(x,z){
+ const local=head.object3D.position;
+ const dx=scene.is("vr-mode")?local.x:0,dz=scene.is("vr-mode")?local.z:0;
+ rig.object3D.position.set(x-dx,0,z-dz);sfx("travel");if(roomNet)roomNet.broadcast();
+}
+function at(x,z,d=4){const q=worldPos(head);return Math.hypot(q.x-x,q.z-z)<=d}
+function nav(x,y,z,par=world,reverse=false){
+ const g=group(x,y,z,par,reverse?"0 180 0":"0 0 0");
+ const names=[["LOBBY",0,4],["LIBERTY",-10,-4.1],["WASHINGTON",0,-4.1],["LINCOLN",10,-4.1],["ARCHIVE",0,7.4]];
+ names.forEach((a,i)=>button((i-2)*.99,0,0,.94,.37,a[0],()=>travel(a[1],a[2]),g,i===0?R:N,14));return g;
+}
+function wall(x,y,z,w,h,depth,color){return box(x,y,z,w,h,depth,color)}
+// Lobby: light limestone floor, deep blue walls, red gallery banners, gold trim.
+box(0,-.14,3.4,30.5,.26,11.8,I);box(0,4.45,3.4,30.5,.18,11.8,NAVY);
+wall(-15.25,2.15,3.4,.22,4.3,11.8,NAVY);wall(15.25,2.15,3.4,.22,4.3,11.8,NAVY);
+for(let x of [-10,0,10]){
+ box(x,.005,2.7,8.7,.018,7.8,x===10?"#edd8cf":"#dce3f0");
+ box(x,.017,1.7,1.2,.014,6.5,x===10?R:"#557dbf");
+ box(x,3.74,-1.02,8.7,.86,.24,x===10?R:N);
+ txt(x,3.76,-.88,7.9,x===-10?"GALLERY 01  |  LIBERTY":x===0?"GALLERY 02  |  WASHINGTON":"GALLERY 03  |  LINCOLN",W,world,31);
+ for(const side of [-1,1]){box(x+side*4.62,2.12,-1.03,.55,4.25,.55,"#c1a66f");box(x+side*4.62,.19,-1.03,.73,.38,.75,NAVY)}
+ box(x,4.08,-.86,9.2,.065,.08,G);
+}
+// Back wall with real opening for the archive.
+wall(-8.35,2.12,9.15,13.4,4.25,.22,NAVY);wall(8.35,2.12,9.15,13.4,4.25,.22,NAVY);wall(0,3.78,9.15,3.45,.93,.22,NAVY);
+for(let x of [-14.8,14.8])for(let z of [0,4,8]){box(x,.18,z,.46,.36,.6,G);box(x,2.15,z,.25,4,.36,"#d6c4a0")}
+const mission=group(0,2.2,8.95,world,"0 180 0");txt(0,1.63,.04,3.7,"THE NATIONAL ARCHIVE",W,mission,23);
+const welcome=group(-7.5,2.1,8.96,world,"0 180 0");
+label(0,0,0,5.4,2.5,"HERITAGE QUEST\n\nExplore three American landmarks. Complete every challenge and collect the digits.\nPut the digits in dedication-date order (oldest to newest). Unlock the archive and escape.",welcome,N,W,38);
+txt(0,1.55,.03,5.3,"CEVAZ LA LIMPIA  |  AMERICAN SPACES",G,welcome,35);
+nav(0,-1.52,.05,welcome);
+const team=group(7.5,2.15,8.95,world,"0 180 0");
+label(0,0,0,5.2,2.45,"",team,NAVY);txt(0,1.0,.04,4.8,"TEAM STATUS",G,team,24);
+const teamPanel=label(0,.58,.055,4.8,.45,"Connecting...",team,N);
+const digitPanel=label(0,-.02,.055,4.8,.5,"LIBERTY  ?    WASHINGTON  ?    LINCOLN  ?",team,NAVY,W,46);
+const teamHint=label(0,-.58,.055,4.7,.55,"Talk to your teammates in English.",team,NAVY,W,36);
+const mus=button(-1.5,-1.04,.06,1.5,.35,"MUSIC ON",musicToggle,team,N,16);musicButtons.push(mus);
+button(0,-1.04,.06,1.35,.35,"WAVE",()=>{waveUntil=Date.now()+2500;info("You waved to your team.");if(roomNet)roomNet.broadcast()},team,R,16);
+button(1.5,-1.04,.06,1.5,.35,"RECONNECT",()=>roomNet&&roomNet.retry(),team,N,16);
+for(let x of [-10,0,10]){pad(x,3.8,"GALLERY");pad(x,-3.7,"EXHIBIT");}
+pad(0,5.8,"LOBBY");pad(0,7.25,"ARCHIVE",R);
+nav(0,1.05,7.9,world,true);
+// Flags and star details: original geometric artwork, not official seals.
+function star(x,y,z,size,color,par){
+ const sh=new T.Shape();for(let j=0;j<10;j++){let a=Math.PI/2+j*Math.PI/5,r=j%2?size*.42:size;let u=Math.cos(a)*r,v=Math.sin(a)*r;j?sh.lineTo(u,v):sh.moveTo(u,v)}sh.closePath();
+ const e=group(x,y,z,par);const mesh=new T.Mesh(new T.ShapeGeometry(sh),new T.MeshBasicMaterial({color,side:T.DoubleSide}));e.setObject3D("mesh",mesh);return e
+}
+function flag(x,y,z,par=world,rot="0 0 0"){
+ const g=group(x,y,z,par,rot);for(let i=0;i<13;i++)plane(0,.5-i/12,0,1.9,1/13,i%2?W:R,g);
+ plane(-.55,.25,.013,.8,.59,N,g);for(let row=0;row<5;row++)for(let col=0;col<6;col++)star(-.87+col*.125,.47-row*.108,.023,.032,W,g);
+ return g
+}
+flag(-12.3,2.9,8.94,world,"0 180 0");flag(12.3,2.9,8.94,world,"0 180 0");
+// Photo textures: load public-domain/CC photographs anonymously. A local vector fallback
+// preserves a playable puzzle if the image host or CORS is unavailable.
+const art=[],photoPlanes=[];
+function drawFallback(ctx,i,w,h){
+ ctx.fillStyle="#b6cee6";ctx.fillRect(0,0,w,h);ctx.fillStyle="#537764";ctx.fillRect(0,h*.83,w,h*.17);
+ ctx.fillStyle="#e9e0c4";
+ if(i===0){ctx.fillRect(w*.27,h*.76,w*.46,h*.13);ctx.fillRect(w*.34,h*.66,w*.32,h*.12);ctx.fillStyle="#639e8e";ctx.beginPath();ctx.moveTo(w*.29,h*.66);ctx.lineTo(w*.4,h*.36);ctx.lineTo(w*.62,h*.36);ctx.lineTo(w*.75,h*.66);ctx.fill();ctx.beginPath();ctx.arc(w*.5,h*.3,w*.105,0,Math.PI*2);ctx.fill();ctx.lineWidth=w*.075;ctx.strokeStyle="#639e8e";ctx.beginPath();ctx.moveTo(w*.58,h*.4);ctx.lineTo(w*.72,h*.12);ctx.stroke();ctx.fillStyle="#f0b83c";ctx.fillRect(w*.67,h*.045,w*.1,h*.12);ctx.fillStyle="#639e8e";for(let j=0;j<7;j++){let a=Math.PI+j*Math.PI/6;ctx.beginPath();ctx.moveTo(w*.5,h*.3);ctx.lineTo(w*.5+Math.cos(a)*w*.2,h*.3+Math.sin(a)*w*.22);ctx.lineTo(w*.5+Math.cos(a+.15)*w*.12,h*.3+Math.sin(a+.15)*w*.12);ctx.fill()}}
+ else if(i===1){ctx.beginPath();ctx.moveTo(w*.34,h*.84);ctx.lineTo(w*.42,h*.18);ctx.lineTo(w*.5,h*.07);ctx.lineTo(w*.58,h*.18);ctx.lineTo(w*.66,h*.84);ctx.closePath();ctx.fill()}
+ else{ctx.fillRect(w*.08,h*.76,w*.84,h*.08);ctx.fillRect(w*.14,h*.25,w*.72,h*.1);for(let j=0;j<6;j++)ctx.fillRect(w*(.15+j*.133),h*.36,w*.055,h*.39)}
+ ctx.fillStyle="#18254a";ctx.fillRect(0,h*.91,w,h*.09);ctx.fillStyle=W;ctx.font=Math.round(w*.038)+"px sans-serif";ctx.textAlign="center";ctx.fillText("Illustration fallback",w/2,h*.965);
+}
+data.forEach((d,i)=>{const canvas=document.createElement("canvas");canvas.width=512;canvas.height=Math.round(512/d.ratio);drawFallback(canvas.getContext("2d"),i,canvas.width,canvas.height);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;art.push({canvas,texture,loaded:false,update:[]});
+ function load(url,fallback){const img=new Image();img.crossOrigin="anonymous";img.onload=()=>{const a=art[i],c=a.canvas;try{c.getContext("2d").drawImage(img,0,0,c.width,c.height);a.texture.needsUpdate=true;a.loaded=true;a.update.forEach(fn=>fn());photoPlanes.filter(v=>v.i===i).forEach(v=>set(v.credit,d.credit))}catch(e){console.warn("Photo texture",e)}};img.onerror=()=>{if(fallback&&fallback!==url)load(fallback,null)};img.src=url}
+ load(d.photo,d.original);
+});
+function imagePlane(x,y,z,w,h,texture,par){
+ const e=group(x,y,z,par);const material=new T.MeshBasicMaterial({map:texture,side:T.FrontSide});e.setObject3D("mesh",new T.Mesh(new T.PlaneGeometry(w,h),material));return e;
+}
+function photo(x,y,z,w,h,i,par){
+ box(x,y,z-.045,w+.16,h+.16,.09,G,par);box(x,y,z-.005,w+.045,h+.045,.04,NAVY,par);
+ imagePlane(x,y,z+.024,w,h,art[i].texture,par);
+ let credit=txt(x,y-h/2-.19,z+.04,w+.2,art[i].loaded?data[i].credit:"Illustration fallback / loading photo",W,par,35);photoPlanes.push({i,credit});
+}
+// Three separate gallery rooms, each connected to the lobby by a wide opening.
+function room(d,i){
+ const g=group(d.center,0,0);box(0,-.14,-6,9.65,.26,9.6,I,g);box(0,4.35,-6,9.65,.17,9.6,d.theme,g);
+ box(0,2.13,-10.73,9.65,4.26,.2,d.wall,g);box(-4.83,2.13,-6,.19,4.26,9.6,d.wall,g);box(4.83,2.13,-6,.19,4.26,9.6,d.wall,g);
+ for(let x of [-4.72,4.72]){box(x,.2,-6,.14,.4,9.5,NAVY,g);box(x,3.93,-6,.12,.08,9.5,G,g)}
+ box(0,.2,-10.6,9.5,.4,.14,NAVY,g);box(0,3.93,-10.6,9.5,.09,.14,G,g);
+ for(let x of [-4.5,0,4.5]){box(x,2.12,-10.53,.22,4.22,.28,"#bfab79",g);box(x,.18,-10.41,.42,.36,.47,NAVY,g)}
+ box(0,.015,-6.2,8.5,.025,7.8,i===2?"#ead7cf":"#e1e7f1",g);
+ // Geometric ceiling light strips. No heavy shadows or real-time reflections.
+ for(let x of [-2.8,2.8]){box(x,4.22,-6,1.7,.06,5.9,"#e7dfc7",g);plane(x,4.179,-6,1.45,5.6,W,g,"90 0 0")}
+ txt(0,3.65,-10.51,8.2,d.name.toUpperCase(),W,g,24);
+ txt(0,3.24,-10.50,8.4,d.fact,W,g,48);
+ const base=group(-2.22,0,-8.65,g);box(0,.3,0,2.65,.6,2.1,NAVY,base);box(0,.64,0,2.78,.12,2.22,G,base);
+ label(0,.36,1.12,2.3,.33,"DEDICATED "+d.year,base,N,W,21);
+ const model=group(0,.71,0,base);
+ if(i===0){
+  box(0,.19,0,1.0,.38,1,STONE,model);box(0,.47,0,.7,.20,.72,STONE,model);
+  cone(0,1.02,0,.40,.23,.9,"#609a84",model,12);
+  ball(0,1.59,0,.20,"#609a84",model,"1 1.12 .93");
+  box(-.29,1.20,.05,.18,.58,.17,"#609a84",model,"0 0 -22");
+  box(.30,1.64,0,.16,.84,.16,"#609a84",model,"0 0 -24");
+  cyl(.48,2.08,0,.075,.22,G,model);ball(.48,2.26,0,.11,"#f6b943",model,".65 1.45 .65");box(-.29,1.06,.22,.29,.40,.09,"#609a84",model,"0 0 -12");
+  for(let k=0;k<7;k++){let a=(k-3)*.46;cone(Math.sin(a)*.25,1.72+Math.cos(a)*.12,0,.04,0,.26,"#609a84",model,5,p(0,0,-a*57.3))}
+ } else if(i===1){
+  box(0,.06,0,1.32,.12,1.32,STONE,model);cyl(0,1.16,0,.46,2.1,STONE,model,.29,4,"0 45 0");cone(0,2.37,0,.29,0,.32,STONE,model,4,"0 45 0");
+ } else{
+  box(0,.1,0,2.5,.2,1.7,STONE,model);box(0,.24,0,2.28,.10,1.53,STONE,model);box(0,.35,0,2.12,.12,1.41,STONE,model);
+  box(0,1.13,-.58,2.0,1.39,.14,STONE,model);
+  for(let x of [-.89,-.62,.62,.89])cyl(x,1.08,.53,.10,1.35,STONE,model);
+  box(0,1.79,0,2.20,.16,1.52,STONE,model);box(0,1.94,0,2.39,.15,1.63,STONE,model);
+  box(0,.70,-.16,.63,.43,.49,"#aaa794",model);box(0,1.10,-.20,.40,.50,.29,W,model);ball(0,1.45,-.20,.16,W,model);
+  for(let x of [-.15,.15]){box(x,.84,.02,.16,.16,.43,W,model);box(x,.59,.19,.16,.35,.16,W,model);box(x*1.6,1.03,.01,.13,.15,.39,W,model)}
+ }
+ // Photo beside the scale model, above its caption.
+ photo(2.25,2.0,-10.47,i===2?2.9:1.47,i===2?2.175:2.18,i,g);
+ // Central kiosk: challenge appears only after approaching and selecting it.
+ const kiosk=group(0,1.65,-6.1,g);box(0,0,-.13,3.12,2.68,.17,NAVY,kiosk);
+ box(0,1.34,-.04,3.18,.10,.08,G,kiosk);
+ const title=label(0,1.08,0,3.0,.36,"CHALLENGE "+(i+1)+"  |  "+(i===0?"PHOTO RESTORATION":i===1?"CIVIC KNOWLEDGE":"HISTORICAL VOICES"),kiosk,d.theme,W,34);
+ const instruction=label(0,.66,.01,2.9,.43,"Approach the blue floor marker.",kiosk,NAVY,W,36);
+ const detail=label(0,.11,.02,2.88,.60,"Study the monument, photograph, and dedication date.",kiosk,NAVY,W,39);
+ const start=button(0,-.48,.03,2.65,.43,"START CHALLENGE",()=>openChallenge(i),kiosk,R,24);
+ const listen=button(-.74,-1.0,.04,1.30,.34,"LISTEN",()=>narrate(d.clue,detail),kiosk,N,14);
+ const back=button(.74,-1.0,.04,1.30,.34,"LOBBY",()=>travel(0,4),kiosk,B,14);
+ const challenge=group(0,1.68,-5.95,g);
+ box(0,0,-.14,4.45,3.26,.16,NAVY,challenge);box(0,1.62,-.04,4.52,.11,.08,G,challenge);
+ const award=label(0,1.37,.025,4.15,.40,"CHALLENGE "+(i+1),challenge,d.theme,W,28);
+ const feedback=label(0,-1.34,.03,4.10,.40,"",challenge,NAVY,W,40);
+ const close=button(1.64,-1.00,.05,.82,.30,"BACK",()=>closeChallenge(i),challenge,N,13);
+ badgePanels.push({award,feedback,instruction,start,detail,challenge,kiosk,listen,close});
+ nearControls.push({d,instruction,start});
+ visible(challenge,false);
+ pad(d.center,-3.9,"CHALLENGE",B);
+ pad(d.center-2.4,-6.75,"MODEL",B);pad(d.center+2.9,-7.1,"PHOTO",B);pad(d.center,-1.95,"LOBBY",R);
+ // Navigation strip faces the gallery entrance; teleport buttons supplement floor markers.
+ nav(0,3.02,-5.92,g);
+}
+data.forEach(room);
+function openChallenge(i){
+ if(!at(data[i].center,-5.95,4.15)){info("Move to the blue challenge marker first.");return}
+ const b=badgePanels[i];visible(b.kiosk,false);visible(b.challenge,true);
+ if(mask&(1<<i))textPanel(b.feedback,"Team collected digit "+data[i].number+" | Dedicated "+data[i].year);
+ else textPanel(b.feedback,i===0?"Select two tiles to swap them.":i===1?"Choose the correct answer.":"Listen or read the clue, then answer.");
+}
+function closeChallenge(i){visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true)}
+// A genuine 2-column x 3-row picture puzzle. Each tile has its own UV crop.
+// Use the same source photo on the reference wall and the canvas tiles.
+const pg=badgePanels[0].challenge, order=[4,0,3,5,1,2], tiles=[],textures=[],tileSizeW=.64,tileSizeH=.64;
+let selected=-1;
+txt(0,.99,.05,4.1,"RESTORE THE PHOTOGRAPH",W,pg,27);
+txt(-1.19,.56,.05,1.45,"Select one tile, then another to swap.",W,pg,20);
+const refW=1.03,refH=1.55;
+box(-1.31,-.33,.02,refW+.09,refH+.09,.04,G,pg);
+imagePlane(-1.31,-.33,.06,refW,refH,art[0].texture,pg);
+txt(-1.31,-1.20,.05,1.32,"REFERENCE",W,pg,17);
+function cropTiles(){
+ const c=art[0].canvas;
+ for(let k=0;k<6;k++){
+  const tc=textures[k].image;const sx=(k%2)*c.width/2,sy=Math.floor(k/2)*c.height/3;
+  tc.getContext("2d").drawImage(c,sx,sy,c.width/2,c.height/3,0,0,tc.width,tc.height);textures[k].needsUpdate=true;
+ }
+}
+for(let k=0;k<6;k++){let c=document.createElement("canvas");c.width=c.height=256;let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearFilter;textures.push(t)}
+cropTiles();art[0].update.push(cropTiles);
+for(let i=0;i<6;i++){
+ const x=.22+(i%2)*.69,y=.51-Math.floor(i/2)*.69;
+ const g=group(x,y,.09,pg);const bg=box(0,0,-.028,tileSizeW+.045,tileSizeH+.045,.04,G,g);
+ const im=imagePlane(0,0,.025,tileSizeW,tileSizeH,textures[order[i]],g);tiles.push({im,bg});
+ click(im,()=>chooseTile(i));
+}
+function renderTiles(){tiles.forEach((t,i)=>{t.im.getObject3D("mesh").material.map=textures[order[i]];t.im.getObject3D("mesh").material.needsUpdate=true;t.bg.setAttribute("color",selected===i?"#ffffff":G)})}
+function chooseTile(i){
+ if(selected===i){selected=-1;renderTiles();return}
+ if(selected<0){selected=i;renderTiles();return}
+ [order[selected],order[i]]=[order[i],order[selected]];selected=-1;renderTiles();sfx("tap");
+ if(order.every((x,j)=>x===j))complete(0);
+}
+button(1.62,.53,.05,.88,.37,"RESET",()=>{order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();if(!(mask&1))textPanel(badgePanels[0].feedback,"Select two tiles to swap.")},pg,N,12);
+// Washington: question from the exhibit's plaque and monument shape.
+function quiz(i,question,answers,correct,explanation){
+ const b=badgePanels[i],g=b.challenge;
+ txt(0,.89,.055,3.95,question,W,g,30);
+ answers.forEach((a,j)=>{const btn=button(0,.32-j*.44,.055,3.45,.36,a,()=>{
+  if(j===correct){complete(i);textPanel(b.feedback,explanation+" | Digit "+data[i].number)}
+  else{sfx("bad");textPanel(b.feedback,"Not quite. Read the exhibit plaque and try again.")}
+ },g,j%2===0?N:B,28);answerPanels.push(btn)});
+}
+quiz(1,"Who does the Washington Monument honor?",["Thomas Jefferson","George Washington","Abraham Lincoln"],1,"George Washington, the first U.S. president.");
+// Lincoln: listening plus cultural general knowledge. Visible transcript is accessible.
+const lb=badgePanels[2],lg=lb.challenge;
+txt(0,.99,.05,4.0,"Which famous speech was delivered here in 1963?",W,lg,31);
+const lf=label(0,.54,.055,4.0,.45,"Listen to the curator for a clue.",lg,NAVY,W,42);
+button(-.9,.13,.06,1.64,.33,"PLAY CLUE",()=>narrate(data[2].clue,lf),lg,R,17);
+button(.9,.13,.06,1.64,.33,"READ CLUE",()=>textPanel(lf,data[2].clue),lg,N,17);
+["I Have a Dream","The Gettysburg Address","The First Inaugural Address"].forEach((a,i)=>button(0,-.30-i*.38,.055,3.5,.32,a,()=>{if(i===0){complete(2);textPanel(lb.feedback,"Correct! Martin Luther King Jr. | Digit "+data[2].number)}else{sfx("bad");textPanel(lb.feedback,"Try again. Use the curator's clue.")}},lg,i===0?N:B,31));
+// Archive: a real opening, paired sliding panels, keypad, and a separate reward room.
+const doorframe=group(0,0,9.10,world,"0 180 0");
+for(let x of [-1.65,1.65])box(x,1.45,0,.24,2.9,.43,G,doorframe);box(0,2.9,0,3.52,.18,.44,G,doorframe);
+for(let s of [-1,1]){
+ const d=group(s*.78,0,.04,doorframe);box(0,1.40,0,1.55,2.8,.20,N,d);box(0,1.4,.13,1.37,2.60,.04,"#273591",d);box(-s*.55,1.25,.18,.08,.33,.09,G,d);
+ doorParts.push({d,s});
+}
+const lockLabel=label(0,2.52,.20,2.60,.32,"LOCKED | COLLECT 3 DIGITS",doorframe,R,W,24);
+const k=group(-3.15,1.48,8.94,world,"0 180 0");box(0,0,-.08,2.50,2.78,.15,NAVY,k);label(0,1.19,.03,2.35,.30,"ARCHIVE KEYPAD",k,R,W,24);
+const display=label(0,.83,.035,2.25,.32,"_  _  _",k,N,W,12);
+const keyNote=label(0,-1.2,.035,2.35,.42,"Oldest dedication first.",k,NAVY,W,29);
+const exitPad=pad(0,11.5,"ESCAPE",GREEN,()=>unlocked);
+visible(exitPad,false);
+let escapeGate=null;
+function drawCode(){textPanel(display,[0,1,2].map(i=>code[i]||"_").join("   "))}
+function key(v){
+ if(unlocked){textPanel(keyNote,"OPEN | Enter the reward room.");return}
+ if(v==="CLEAR"){code="";drawCode();return}
+ if(v==="ENTER"){
+  if((mask&7)!==7){textPanel(keyNote,"Collect all three digits first.");sfx("bad");return}
+  if(code.length!==3){textPanel(keyNote,"Enter three digits.");return}
+  // Order by year: Washington 1885 (4), Liberty 1886 (7), Lincoln 1922 (9).
+  if(code!=="479"){code="";drawCode();textPanel(keyNote,"Incorrect. Check the dates.");sfx("bad");return}
+  mergeMask(mask|8);if(roomNet)roomNet.broadcast();return;
+ }
+ if(code.length<3){code+=v;drawCode()}
+}
+["1","2","3","4","5","6","7","8","9","CLEAR","0","ENTER"].forEach((v,i)=>button((i%3-1)*.72,.46-Math.floor(i/3)*.39,.06,.66,.34,v,()=>key(v),k,v==="ENTER"?R:N,v.length>2?12:9));
+escapeGate=button(0,-.25,.23,2.1,.36,"ENTER ARCHIVE",()=>{if(unlocked){travel(0,11.5);celebrate()}else info("Unlock the archive first.")},doorframe,G,18);
+visible(escapeGate,false);
+const vault=group(0,0,0);box(0,-.14,12.25,9.5,.26,6.15,I,vault);box(0,4.15,12.25,9.5,.16,6.15,NAVY,vault);
+box(-4.75,2.0,12.25,.2,4,6.15,"#273591",vault);box(4.75,2,12.25,.2,4,6.15,"#273591",vault);box(0,2,15.32,9.5,4,.2,NAVY,vault);
+for(let x of [-3.9,3.9])flag(x,2.35,15.18,vault,"0 180 0");
+const stage=group(0,0,13.8,vault);cyl(0,.23,0,1.6,.46,N,stage,1.6,32);cyl(0,.49,0,1.49,.08,G,stage,1.49,32);
+const cup=group(0,.57,0,stage);box(0,.08,0,.8,.16,.8,NAVY,cup);box(0,.18,0,.54,.08,.54,G,cup);cyl(0,.40,0,.13,.40,G,cup);
+cone(0,.81,0,.23,.49,.53,G,cup,24);cyl(0,1.10,0,.50,.08,"#f7d890",cup,.50,24);cyl(0,1.13,0,.43,.025,"#6e4e16",cup,.43,24);
+for(let side of [-1,1])el("a-torus",{position:p(side*.46,.91,0),radius:.24,radiusTubular:.035,segmentsRadial:10,segmentsTubular:18,color:G},cup);
+cup.setAttribute("animation__spin",{property:"rotation",to:"0 360 0",loop:true,dur:16000,easing:"linear"});
+const celebration=group(0,2.57,15.16,vault,"0 180 0");label(0,0,0,6.2,1.2,"MISSION COMPLETE!\nAmerican Heritage Explorers",celebration,N,W,29);
+txt(0,-.87,.035,5.6,"You restored the exhibits, unlocked the archive, and escaped together.",W,celebration,42);
+const stars=group(0,0,13.5,vault);
+for(let i=0;i<12;i++){const a=i*Math.PI/6;const st=star(Math.cos(a)*1.45,1.8+(i%3)*.28,Math.sin(a)*.80,.115,i%2?G:W,stars);st.setAttribute("animation",{property:"position",dir:"alternate",loop:true,to:p(Math.cos(a)*1.45,2.15+(i%3)*.28,Math.sin(a)*.80),dur:950+i*53,easing:"easeInOutSine"})}
+visible(stars,false);
+button(0,1.05,15.11,2.4,.40,"RETURN TO LOBBY",()=>travel(0,4),group(0,0,0,vault,"0 0 0"),R,24).setAttribute("rotation","0 180 0");
+function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;visible(stars,true);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if("speechSynthesis" in window){try{const v=speechSynthesis.getVoices().find(x=>x.lang.toLowerCase()==="en-us");if(v&&voiceOn){const u=new SpeechSynthesisUtterance("Congratulations, explorers! Mission complete.");u.voice=v;u.lang="en-US";speechSynthesis.speak(u)}}catch(e){}}}}
+function progress(){for(let i=0;i<3;i++){
+ const b=badgePanels[i],solved=!!(mask&(1<<i));
+ if(solved){textPanel(b.award,"DIGIT COLLECTED  |  "+data[i].number+"  |  "+data[i].year);textPanel(b.feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year);textPanel(b.detail,"DIGIT "+data[i].number+" | "+data[i].year+" | Team collected");textPanel(b.start,"REVISIT CHALLENGE")}
+ else{textPanel(b.award,"CHALLENGE "+(i+1));textPanel(b.start,"START CHALLENGE")}
+ }
+ const count=[1,2,4].filter(x=>mask&x).length;const collected=data.map((d,i)=>d.short+" "+((mask&(1<<i))?d.number:"?")).join("    ");
+ textPanel(digitPanel,collected);$("digits").textContent=collected;$("progress").textContent=count+"/3 digits";
+ textPanel(teamHint,count===3?"All digits collected. Order them by dedication date.":"Share each digit and year with your team.");
+ if((mask&15)===15&&!unlocked){unlocked=true;for(const {d,s} of doorParts)d.setAttribute("animation__open",{property:"position",to:p(s*2.48,0,.04),dur:1100,easing:"easeInOutQuad"});
+ textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"ACCESS GRANTED");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win")}
+}
+function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if(mask!==before)progress()}
+function complete(i){const bit=1<<i,was=!!(mask&bit);mergeMask(mask|bit);if(!was){sfx("good");info(data[i].name+": digit "+data[i].number+" collected! Tell your teammates the date.");if(roomNet)roomNet.broadcast()}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
+// Shared anonymous avatars. Network data is limited to positions, orientation, wave and progress.
+const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
+function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
+function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
+ const fallback=(s)=>[pos[0]+s*.28,pos[1]-.50,pos[2]+.08];
+ return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&left.components["tracked-controls"]?readPos(left):fallback(-1),r:vr&&right.components["tracked-controls"]?readPos(right):fallback(1)}}
+function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=19&&a[1]>=-.5&&a[1]<=4.5&&a[2]>=-13&&a[2]<=18}
+function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7}
+function makeAvatar(n,initial){
+ const g=group(0,0,0),body=group(0,0,0,g),skull=group(0,0,0,g),hands=[group(0,0,0,g),group(0,0,0,g)],color=palette[(n-1)%palette.length];
+ cyl(0,-.46,0,.225,.48,color,body,.185,12);ball(0,-.22,0,.235,color,body,"1 .7 .64");
+ ball(0,0,0,.15,"#c89d77",skull,"1 1.12 .94");box(0,.013,-.135,.235,.11,.06,NAVY,skull);box(0,.014,-.172,.17,.055,.014,color,skull);
+ for(let hand of hands){ball(0,0,0,.084,color,hand,".9 1.15 1");box(0,0,-.05,.07,.10,.095,NAVY,hand)}
+ const name=txt(0,.27,0,1.3,"EXPLORER "+n,W,g,18);name.setAttribute("material","depthTest",true);
+ const state={g,body,skull,hands,name,target:initial,wave:0};avatarMap.set(n,state);
+ g.object3D.position.fromArray(initial.h);skull.object3D.rotation.y=initial.yaw;body.object3D.rotation.y=initial.yaw;
+ for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
+ return state;
+}
+function receive(n,o,remoteMask,wave){
+ if(!validPose(o))return;
+ let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));mergeMask(remoteMask);
+}
+function remove(n){const a=avatarMap.get(n);if(a){a.g.remove();avatarMap.delete(n)}}
+function networkStatus(message,count,id,room){players=count;slot=id;netMessage=message;$("network").textContent=message+" | "+count+"/6 connected"+(id?" | Explorer "+id:"");
+ textPanel(teamPanel,message+" | "+count+"/6 explorers"+(id?" | You: "+id:""));$("room").textContent=room;
+}
+function tick(time,dt){
+ const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
+ for(const a of avatarMap.values()){
+  const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
+  a.hands.forEach((hand,i)=>{let t=new T.Vector3(...(i===0?q.l:q.r)).sub(root.position);
+   if(i===1&&a.wave>Date.now()){t.x+=.13*Math.sin(time*.012);t.y+=.35}
+   hand.object3D.position.lerp(t,alpha);
+  });
+  const target=new T.Vector3(cam.x,root.position.y+.27,cam.z);a.name.object3D.lookAt(target);
+  // A soft bob only for the floating torso; never rotate the viewer.
+  a.body.object3D.position.y=.018*Math.sin(time*.003+a.target.h[0]);
+ }
+ if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
+  for(const item of nearControls){const near=at(item.d.center,-5.95,4.15);textPanel(item.instruction,near?"Ready. Select START CHALLENGE.":"Approach the blue floor marker.");visible(item.start,near)}
+  if(unlocked&&cam.z>10.3&&Math.abs(cam.x)<4.5)celebrate();
+ }
+}
+AFRAME.registerComponent("heritage-loop",{tick});
+scene.setAttribute("heritage-loop","");
+function start(){
+ if(started)return;started=true;wakeAudio();$("intro").hidden=true;
+ if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,receive,remove,status:networkStatus});
+ else networkStatus("Solo mode",1,0,"offline");
+}
+$("start").onclick=start;
+$("vr").onclick=async()=>{start();try{await scene.enterVR()}catch(e){info("Could not start VR. Open this link in Meta Quest Browser.");console.warn(e)}};
+$("music").onclick=musicToggle;
+$("reconnect").onclick=()=>roomNet&&roomNet.retry();
+$("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (letters and numbers).");if(room&&/^[a-z0-9-]{3,40}$/i.test(room)){const u=new URL(location.href);u.searchParams.set("room",room.toLowerCase());location.href=u.toString()}};
+$("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
+scene.addEventListener("enter-vr",()=>{start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false)});
+scene.addEventListener("exit-vr",()=>{document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true)});
+if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok}).catch(()=>{});
+$("vr2").onclick=()=>$("vr").click();
+window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[[0,4],[-10,-3.9],[0,-3.9],[10,-3.9],[0,7.25]];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
+progress();
+networkStatus("Ready to join",1,0,"");
+})();
