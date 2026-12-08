@@ -40,7 +40,7 @@ const assert=require('node:assert/strict');
    ['4','7','9','ENTER'].forEach(v=>q.key(v));test('Unlock archive',()=>q.state.unlocked);
    q.nextObjective();if(!q.state.escaped)q.nextObjective();test('Escape and celebrate',()=>q.state.escaped);
    test('Open archive allows passage',()=>q.canWalk(0,9.15));
-   const trophy={author:'qa',rev:1,seq:1,mode:'flight',p:[0,1.4,12],v:[1,2,0]};test('Bounded trophy state',()=>q.validTrophy(trophy)&&!q.validTrophy({...trophy,p:[999,2,12]}));q.receiveTrophy(2,trophy);test('Remote trophy state applied',()=>q.trophyPacket()?.mode==='flight');test('Trophy may be carried in the west gallery',()=>q.validTrophy({...trophy,p:[-12,1.3,0]}));
+   q.desktopTrophy();q.updateTrophy(16);test('Pick up trophy',()=>q.trophyPacket()?.mode==='held');q.travelGallery(0);q.updateTrophy(16);test('Carry trophy out of reward room to west gallery',()=>q.trophyPacket()?.mode==='held'&&q.trophyPacket().p[0]<-8);q.dropTrophy();test('Drop trophy outside reward room',()=>q.trophyPacket()?.mode==='flight');const trophy={author:'qa',rev:99,seq:1,mode:'flight',p:[0,1.4,12],v:[1,2,0]};test('Bounded trophy state',()=>q.validTrophy(trophy)&&!q.validTrophy({...trophy,p:[999,2,12]}));q.receiveTrophy(2,trophy);test('Remote trophy state applied',()=>q.trophyPacket()?.mode==='flight');test('Trophy may be carried in the west gallery',()=>q.validTrophy({...trophy,p:[-12,1.3,0]}));
    test('Fitted clue and digit surfaces created',()=>document.getElementById('scene').object3D.children.length>1);
    return checks;
   });
