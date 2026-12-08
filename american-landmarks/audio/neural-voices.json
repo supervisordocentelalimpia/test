@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "engine": "Kokoro-82M",
+  "language": "en-US",
+  "voices": [
+    {
+      "id": "heart",
+      "name": "Heart",
+      "label": "US female | Neural",
+      "model": "af_heart"
+    },
+    {
+      "id": "bella",
+      "name": "Bella",
+      "label": "US female | Neural",
+      "model": "af_bella"
+    },
+    {
+      "id": "michael",
+      "name": "Michael",
+      "label": "US male | Neural",
+      "model": "am_michael"
+    },
+    {
+      "id": "fenrir",
+      "name": "Fenrir",
+      "label": "US male | Neural",
+      "model": "am_fenrir"
+    }
+  ],
+  "cues": [
+    "test",
+    "liberty",
+    "washington",
+    "lincoln",
+    "complete",
+    "welcome",
+    "collected",
+    "archive",
+    "unlocked"
+  ]
+}
