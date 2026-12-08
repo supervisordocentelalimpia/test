@@ -291,9 +291,8 @@ function buzz(controller,strength=.32,ms=85){try{const session=scene.renderer?.x
 function bothBuzz(strength=.45,ms=120){buzz(left,strength,ms);buzz(right,strength,ms)}
 function travel(x,z){
  if(grabState)releaseTile(grabState.controller,true);if(trophyHold)releaseTrophy();
- const local=head.object3D.position;
- const dx=scene.is("vr-mode")?local.x:0,dz=scene.is("vr-mode")?local.z:0;
- rig.object3D.position.set(x-dx,0,z-dz);guideSignature="";sfx("travel");if(roomNet)roomNet.broadcast();
+ const camera=worldPos(head),root=worldPos(rig);
+ rig.object3D.position.x+=x-camera.x;rig.object3D.position.z+=z-camera.z;moveMode=0;localVelocity.set(0,0,0);guideSignature="";sfx("travel");if(roomNet)roomNet.broadcast();
 }
 function at(x,z,d=4){const q=worldPos(head);return Math.hypot(q.x-x,q.z-z)<=d}
 function nearExhibit(i,d=NEAR){return at(...spot(i,0,-5.95),d)}
@@ -806,28 +805,87 @@ for(const controller of [left,right]){
  controller.addEventListener("controllerdisconnected",()=>{if(grabState?.controller===controller)releaseTile(controller,true);if(trophyHold===controller)releaseTrophy()});
 }
 
+// Thumbstick walking and comfortable snap turns. The head never bobs or auto-turns.
+function canWalk(x,z){
+ if(!Number.isFinite(x)||!Number.isFinite(z))return false;
+ if(z>=9.0){if(!unlocked)return false;if(z<10.25)return Math.abs(x)<1.38;if(z>15.0||Math.abs(x)>4.36)return false;
+  if(Math.hypot(x,z-13.8)<1.64)return false;return true}
+ if(z>6.4&&z<9.0)return Math.abs(x)<7.9&&z<8.83;
+ const pos={x,z};const i=galleryIndex(pos);
+ if(i>=0){const [lx,lz]=localSpot(i,pos);if(Math.abs(lx)>4.43||lz< -10.32)return false;
+  if(Math.abs(lx)<2.36&&lz< -5.68&&lz> -6.42)return false;
+  if(Math.abs(lx+2.22)<1.50&&Math.abs(lz+8.65)<1.18)return false;
+  if(Math.abs(lx-3.45)<.95&&Math.abs(lz+6.65)<.30)return false;return true}
+ return Math.hypot(x,z)<7.25;
+}
+function moveWorld(dx,dz,dt){
+ if(!Number.isFinite(dx)||!Number.isFinite(dz))return false;
+ const h=worldPos(head);let nx=h.x,nz=h.z;
+ // Test axes separately to permit sliding along walls. No vertical movement.
+ if(canWalk(nx+dx,nz))nx+=dx;
+ if(canWalk(nx,nz+dz))nz+=dz;
+ const ax=nx-h.x,az=nz-h.z;rig.object3D.position.x+=ax;rig.object3D.position.z+=az;
+ localVelocity.set(ax/Math.max(.001,dt),0,az/Math.max(.001,dt));return Math.hypot(ax,az)>.001;
+}
+function snapTurn(degrees){
+ if(!Number.isFinite(degrees))return;
+ const old=worldPos(head);rig.object3D.rotateY(degrees*Math.PI/180);rig.object3D.updateMatrixWorld(true);
+ const after=worldPos(head);rig.object3D.position.x+=old.x-after.x;rig.object3D.position.z+=old.z-after.z;
+}
+function stick(input){const a=input?.gamepad?.axes||[];return a.length>=4?[a[2]||0,a[3]||0]:[a[0]||0,a[1]||0]}
+function comfortToggle(){comfortMode=!comfortMode;$("comfort").textContent=comfortMode?"Movement: teleport":"Movement: walk";info(comfortMode?"Teleport-only mode.":"Walk and teleport enabled.");textPanel(comfortBtn,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT")}
+function updateMotion(time,dt){
+ if(!started||comfortMode||grabState||trophyHold||!$("intro").hidden){moveMode=0;localVelocity.set(0,0,0);return}
+ const session=xrSession(),inputs=[...(session?.inputSources||[])],l=inputs.find(i=>i.handedness==="left"),r=inputs.find(i=>i.handedness==="right");
+ let [x,y]=session?stick(l):[(keysDown.has("d")?1:0)-(keysDown.has("a")?1:0),(keysDown.has("s")?1:0)-(keysDown.has("w")?1:0)];
+ let run=session?!!l?.gamepad?.buttons?.[3]?.pressed:keysDown.has("shift");
+ if(session){const [turn]=stick(r);if(Math.abs(turn)<.35)snapReady=true;else if(snapReady&&Math.abs(turn)>.75){snapReady=false;snapTurn(turn>0?-30:30);buzz(right,.13,40)}}
+ const m=Math.hypot(x,y);if(m<.18){moveMode=0;localVelocity.set(0,0,0);return}
+ if(m>1){x/=m;y/=m}const magnitude=Math.min(1,Math.max(0,(m-.18)/.82));
+ const q=head.object3D.getWorldQuaternion(new T.Quaternion()),f=new T.Vector3(0,0,-1).applyQuaternion(q);f.y=0;if(f.lengthSq()<.001)f.set(0,0,-1);f.normalize();const side=new T.Vector3(-f.z,0,f.x);
+ const desired=f.multiplyScalar(-y).add(side.multiplyScalar(x));if(desired.lengthSq()>1)desired.normalize();
+ const seconds=Math.min(.05,Math.max(.001,(dt||16)/1000)),speed=(run?2.55:1.35)*magnitude;
+ const moving=moveWorld(desired.x*speed*seconds,desired.z*speed*seconds,seconds);moveMode=moving?(run?2:1):0;
+ if(moveMode){movePhase+=seconds*(run?8.5:5.0);if(time-stepClock>(run?340:540)){stepClock=time;if(!narrationActive)tone(run?105:84,.10,0,.020,"triangle")}}
+}
+const comfortBtn=button(-1.22,-.74,.04,2.25,.34,"WALK + TELEPORT",comfortToggle,voiceBoard,N,19);
+function localVoiceStatus(message,enabled,muted,connections){
+ const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";
+ const b=$("voice-chat");if(b)b.textContent=!enabled?"Enable voice":muted?"Unmute mic":"Mute mic";
+ const off=$("voice-off");if(off)off.disabled=!enabled;
+ for(const item of voiceControls)textPanel(item,enabled?(muted?"MIC MUTED":"MIC ON"):"ENABLE VOICE");
+}
+function toggleVoice(){if(!roomNet){start();}if(roomNet)roomNet.toggleMute();else info("Voice chat requires a connected room.")}
+function stopVoice(){roomNet?.disableVoice();info("Voice chat off.")}
+const voiceWorldBtn=button(1.22,-.74,.04,2.25,.34,"ENABLE VOICE",toggleVoice,voiceBoard,R,19);voiceControls.push(voiceWorldBtn);
+const voiceOffBtn=button(0,-1.14,.04,2.45,.28,"DISCONNECT VOICE",stopVoice,voiceBoard,N,20);
+const wristMic=button(0,-.31,.03,1.24,.075,"ENABLE VOICE",toggleVoice,guideRoot,N,20);voiceControls.push(wristMic);
+window.addEventListener("keydown",e=>{if(!["INPUT","TEXTAREA","SELECT"].includes(e.target?.tagName)){const k=e.key.toLowerCase();if(["w","a","s","d","shift"].includes(k))keysDown.add(k);if(k==="arrowleft")snapTurn(30);if(k==="arrowright")snapTurn(-30)}});
+window.addEventListener("keyup",e=>keysDown.delete(e.key.toLowerCase()));window.addEventListener("blur",()=>keysDown.clear());
+
 // Shared anonymous avatars. Network data is limited to positions, orientation, wave and progress.
 const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
 function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
 function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
- const fallback=(s)=>[pos[0]+s*.28,pos[1]-.50,pos[2]+.08];
- return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&left.components["tracked-controls"]?readPos(left):fallback(-1),r:vr&&right.components["tracked-controls"]?readPos(right):fallback(1)}}
+ const fallback=(s)=>{const offset=new T.Vector3(s*.28,-.48,.08).applyAxisAngle(new T.Vector3(0,1,0),euler.y);return [pos[0]+offset.x,pos[1]+offset.y,pos[2]+offset.z]};
+ return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
 function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=23&&a[1]>=-.5&&a[1]<=4.5&&a[2]>=-23&&a[2]<=23}
-function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7}
+function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7&&(o.mode===undefined||[0,1,2].includes(o.mode))}
 function makeAvatar(n,initial){
  const g=group(0,0,0),body=group(0,0,0,g),skull=group(0,0,0,g),hands=[group(0,0,0,g),group(0,0,0,g)],color=palette[(n-1)%palette.length];
  cyl(0,-.46,0,.225,.48,color,body,.185,12);ball(0,-.22,0,.235,color,body,"1 .7 .64");
+ const legs=[-1,1].map(side=>{const hip=group(side*.112,-.66,0,body),knee=group(0,-.39,0,hip);cyl(0,-.18,0,.088,.37,NAVY,hip,.10,10);ball(0,0,0,.09,NAVY,knee);cyl(0,-.17,0,.075,.34,color,knee,.083,10);box(0,-.36,-.045,.17,.13,.26,"#e3e9f4",knee);return {hip,knee}});
+ const shoulderBadge=label(0,-.34,-.227,.22,.13,"HQ",body,N,W,3);shoulderBadge.setAttribute("rotation","0 180 0");
  ball(0,0,0,.15,"#c89d77",skull,"1 1.12 .94");box(0,.013,-.135,.235,.11,.06,NAVY,skull);box(0,.014,-.172,.17,.055,.014,color,skull);
  for(let hand of hands){ball(0,0,0,.084,color,hand,".9 1.15 1");box(0,0,-.05,.07,.10,.095,NAVY,hand)}
- const name=txt(0,.27,0,1.3,"EXPLORER "+n,W,g,18);name.setAttribute("material","depthTest",true);
- const state={g,body,skull,hands,name,target:initial,wave:0};avatarMap.set(n,state);
+ const tag=label(0,.31,0,1.0,.19,"EXPLORER "+n,g,N,W,16);const name=tag;const state={g,body,skull,hands,name,legs,target:initial,wave:0,phase:0,voice:false,muted:false};avatarMap.set(n,state);
  g.object3D.position.fromArray(initial.h);skull.object3D.rotation.y=initial.yaw;body.object3D.rotation.y=initial.yaw;
  for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
  return state;
 }
-function receive(n,o,remoteMask,wave,puzzle){
+function receive(n,o,remoteMask,wave,puzzle,trophy,voice,muted){
  if(!validPose(o))return;
- let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));mergeMask(remoteMask);acceptPuzzle(n,puzzle);
+ let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));if(a.voice!==voice||a.muted!==muted){a.voice=voice;a.muted=muted;textPanel(a.name,"EXPLORER "+n+(voice?(muted?" | MUTED":" | MIC"):""))}mergeMask(remoteMask);acceptPuzzle(n,puzzle);receiveTrophy(n,trophy);
 }
 function remove(n){const a=avatarMap.get(n);if(a){a.g.remove();avatarMap.delete(n)}const ghost=remoteHeld.get(n);if(ghost){ghost.remove();remoteHeld.delete(n)}}
 function networkStatus(message,count,id,room){players=count;slot=id;netMessage=message;$("network").textContent=message+" | "+count+"/6 connected"+(id?" | Explorer "+id:"");
@@ -836,7 +894,7 @@ function networkStatus(message,count,id,room){players=count;slot=id;netMessage=m
 function updateTimers(){for(let i=0;i<3;i++){const b=badgePanels[i],done=!!(mask&(1<<i));if(done){if(challengeClock[i]){challengeElapsed[i]=Math.floor((performance.now()-challengeClock[i])/1000);challengeClock[i]=0}textPanel(b.timer,challengeElapsed[i]?"DONE "+formatTime(challengeElapsed[i]):"DONE")}else if(challengeClock[i]){const remain=challengeLimit[i]-Math.floor((performance.now()-challengeClock[i])/1000);textPanel(b.timer,remain>=0?formatTime(remain):"+"+formatTime(-remain));b.timer.children[0].setAttribute("material","color",remain<0?R:N)}else textPanel(b.timer,formatTime(challengeLimit[i]))}}
 function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 function tick(time,dt){
- const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
+ updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
  wristUpdate(cam);dragTile();updateTrophy();updateReward(time,cam);
  for(const a of avatarMap.values()){
   const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
@@ -846,7 +904,9 @@ function tick(time,dt){
   });
   const target=new T.Vector3(cam.x,root.position.y+.27,cam.z);a.name.object3D.lookAt(target);
   // A soft bob only for the floating torso; never rotate the viewer.
-  a.body.object3D.position.y=.018*Math.sin(time*.003+a.target.h[0]);
+  const mode=q.mode||0;a.phase+=(dt||16)/1000*(mode===2?10:5.2);const amp=mode===2?.85:mode===1?.48:0;
+  a.legs.forEach((leg,i)=>{const cycle=a.phase+i*Math.PI,hip=Math.sin(cycle)*amp;leg.hip.object3D.rotation.x+=(hip-leg.hip.object3D.rotation.x)*alpha;const knee=Math.max(0,-Math.cos(cycle))*amp*.7;leg.knee.object3D.rotation.x+=(knee-leg.knee.object3D.rotation.x)*alpha});
+  a.body.object3D.position.y=mode?.018*Math.sin(a.phase*2):0;
  }
  if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
   updateTimers();
@@ -860,7 +920,7 @@ AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
  if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Follow the gold lights. Look around. Press A for the next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
- if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,receive,remove,status:networkStatus});
+ if(window.startMuseumRoom&&new URLSearchParams(location.search).get("qa")!=="1")roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus});
  else networkStatus("Solo mode",1,0,"offline");
 }
 $("start").onclick=start;
@@ -881,7 +941,7 @@ function enterImmersive(){
 $("vr").onclick=enterImmersive;
 $("music").onclick=musicToggle;
 $("next-objective").onclick=nextObjective;
-$("home").onclick=()=>travel(...plaza);
+$("home").onclick=()=>travel(...plaza);$("voice-chat").onclick=toggleVoice;$("voice-off").onclick=stopVoice;$("comfort").onclick=comfortToggle;$("enable-voice").onclick=toggleVoice;
 $("replay-clue").onclick=()=>playVoice(lastCue);
 $("test-audio").onclick=testSound;
 $("test-audio-small").onclick=testSound;
@@ -897,7 +957,7 @@ scene.addEventListener("exit-vr",()=>{if(grabState)releaseTile(grabState.control
 function readyForXR(){if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok;$("xr-status").textContent=ok?"Immersive VR supported. Enter when ready.":"Flat preview only on this device."}).catch(()=>$("xr-status").textContent="Unable to verify immersive VR.");else $("xr-status").textContent="Flat preview only. Use Meta Quest Browser for VR."}
 if(scene.hasLoaded)readyForXR();else scene.addEventListener("loaded",readyForXR,{once:true});
 $("vr2").onclick=enterImmersive;
-window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[plaza,spot(0,0,-4.05),spot(1,0,-4.05),spot(2,0,-4.05),keypad];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="n")nextObjective();if(e.key.toLowerCase()==="h")playVoice(lastCue);if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
+window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[plaza,spot(0,0,-4.05),spot(1,0,-4.05),spot(2,0,-4.05),keypad];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="n")nextObjective();if(e.key.toLowerCase()==="h")playVoice(lastCue);if(e.key.toLowerCase()==="v"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
 badgePanels.forEach(b=>visible(b.challenge,false));
 nearControls.forEach(b=>{visible(b.start,false);const p=badgePanels[b.i];visible(p.detail,false);visible(p.listen,false);visible(p.back,false)});
 progress();
