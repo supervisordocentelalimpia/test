@@ -1034,9 +1034,9 @@ const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
 function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
 function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
  const fallback=(s)=>{const offset=new T.Vector3(s*.28,-.48,.08).applyAxisAngle(new T.Vector3(0,1,0),euler.y);return [pos[0]+offset.x,pos[1]+offset.y,pos[2]+offset.z]};
- return {h:pos,yaw:Math.round(euler.y*100)/100,l:vr&&hasHand("left")&&handInputs.left.valid?handInputs.left.wrist.toArray():vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasHand("right")&&handInputs.right.valid?handInputs.right.wrist.toArray():vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
+ return {h:pos,yaw:Math.round(euler.y*100)/100,pitch:Math.round(euler.x*100)/100,l:vr&&hasHand("left")&&handInputs.left.valid?handInputs.left.wrist.toArray():vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasHand("right")&&handInputs.right.valid?handInputs.right.wrist.toArray():vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
 function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=30&&a[1]>=-2&&a[1]<=6&&a[2]>=-30&&a[2]<=30}
-function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7&&(o.mode===undefined||[0,1,2].includes(o.mode))}
+function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7&&(o.pitch===undefined||Number.isFinite(o.pitch)&&Math.abs(o.pitch)<=2)&&(o.mode===undefined||[0,1,2].includes(o.mode))}
 function makeAvatar(n,initial){
  const profile=avatars[n-1]||avatars[0],g=group(0,0,0),body=group(0,0,0,g),skull=group(0,0,0,g),hands=[group(0,0,0,g),group(0,0,0,g)],color=profile.color;g.id="explorer-"+n;
  cyl(0,-.44,0,.225,.49,color,body,.185,16);ball(0,-.20,0,.235,color,body,"1 .75 .66");
@@ -1055,9 +1055,46 @@ function makeAvatar(n,initial){
  const arms=[-1,1].map(side=>{const upper=group(0,0,0,g),fore=group(0,0,0,g);cyl(0,0,0,.072,1,color,upper,.078,10);cyl(0,0,0,.060,1,color,fore,.067,10);return {upper,fore,side}});
  const tag=label(0,.32,0,.86,.19,profile.name.toUpperCase()+" · "+n,g,N,W,16);const name=tag;const state={g,body,skull,hands,name,legs,arms,target:initial,wave:0,phase:0,voice:false,muted:false};avatarMap.set(n,state);
  g.object3D.position.fromArray(initial.h);skull.object3D.rotation.y=initial.yaw;body.object3D.rotation.y=initial.yaw;
+ loadAvatarGLB(n,state,profile);
  for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
  return state;
 }
+// Kenney Mini Characters (CC0) — cached GLBs, animated at runtime. Procedural fallback remains visible until a successful load.
+function loadAvatarGLB(n,a,profile){
+ const holder=group(0,-1.53,0,a.g);holder.object3D.rotation.y=a.target.yaw+Math.PI;holder.id="avatar-model-"+n;
+ holder.addEventListener("model-loaded",event=>{
+  const model=event.detail?.model||holder.getObject3D("mesh");if(!model)return;
+  try{
+   holder.object3D.updateMatrixWorld(true);let bounds=new T.Box3().setFromObject(model),height=bounds.max.y-bounds.min.y;
+   if(!Number.isFinite(height)||height<=.01||height>10)throw Error("invalid avatar height");
+   model.scale.multiplyScalar(1.53/height);holder.object3D.updateMatrixWorld(true);
+   bounds=new T.Box3().setFromObject(model);const origin=worldPos(holder);model.position.y+=origin.y-bounds.min.y;
+   holder.object3D.updateMatrixWorld(true);
+   const clips=model.animations||event.detail?.model?.animations||[];
+   const mixer=new T.AnimationMixer(model),actions={};for(const name of ["idle","walk","sprint"]){const clip=clips.find(x=>x.name.toLowerCase()===name);if(!clip)throw Error("Missing "+name+" animation");actions[name]=mixer.clipAction(clip)}
+   a.glb={holder,model,mixer,actions,active:"idle",headBone:model.getObjectByName("head"),armBones:[model.getObjectByName("arm-left"),model.getObjectByName("arm-right")]};
+   actions.idle.play();for(const e of [a.body,a.skull,...a.hands,...a.arms.flatMap(x=>[x.upper,x.fore])])visible(e,false);
+   const badge=label(0,-.25,-.22,.20,.105,"HQ",holder,profile.color,W,3);badge.setAttribute("rotation","0 180 0");badge.object3D.position.y=1.08;
+   a.g.setAttribute("data-model-ready","true");holder.setAttribute("data-animation","idle");
+  }catch(err){console.warn("Avatar fallback",n,err);holder.remove()}
+ });
+ holder.addEventListener("model-error",()=>{holder.remove();console.warn("Avatar GLB unavailable; procedural fallback",n)});
+ holder.setAttribute("gltf-model","assets/avatars/explorer-"+n+".glb");
+}
+function animateAvatarGLB(a,dt){
+ if(!a.glb)return;const g=a.glb,q=a.target,mode=q.mode||0,next=mode===2?"sprint":mode===1?"walk":"idle";
+ g.holder.object3D.rotation.y=q.yaw+Math.PI;g.holder.object3D.position.y=-Math.min(1.53,Math.max(.85,q.h[1]-.06));
+ if(g.active!==next){g.actions[g.active].fadeOut(.18);g.actions[next].reset().fadeIn(.18).play();g.active=next;g.holder.setAttribute("data-animation",next)}
+ g.mixer.update(Math.min(.05,Math.max(.001,(dt||16)/1000)));
+ if(q.vr){
+  if(g.headBone&&Number.isFinite(q.pitch))g.headBone.rotation.x=q.pitch;
+  g.holder.object3D.updateMatrixWorld(true);
+  for(let i=0;i<2;i++){const bone=g.armBones[i];if(!bone?.parent)continue;const at=bone.getWorldPosition(new T.Vector3()),target=new T.Vector3(...(i===0?q.l:q.r));const d=target.sub(at);
+   if(d.lengthSq()<.006)continue;
+   const inv=bone.parent.getWorldQuaternion(new T.Quaternion()).invert();d.normalize().applyQuaternion(inv);bone.quaternion.setFromUnitVectors(new T.Vector3(0,-1,0),d)}
+ }
+}
+
 function receive(n,o,remoteMask,wave,puzzle,trophy,voice,muted){
  if(!validPose(o))return;
  let a=avatarMap.get(n)||makeAvatar(n,o);a.target=o;a.wave=Math.min(Date.now()+3000,Math.max(0,wave));if(a.voice!==voice||a.muted!==muted){a.voice=voice;a.muted=muted;textPanel(a.name,(avatars[n-1]?.name||"Explorer "+n).toUpperCase()+(voice?(muted?" | LISTEN":" | MIC"):""))}mergeMask(remoteMask);acceptPuzzle(n,puzzle);receiveTrophy(n,trophy);
@@ -1071,7 +1108,7 @@ function networkStatus(message,count,id,room,peers=[]){
  $("room-roster").textContent=identity?["You: "+identity,...peers.map(n=>avatars[n-1]?.name||"Explorer "+n)].join(" · "):"No slot reserved.";
  textPanel(teamPanel,full?"ROOM FULL":count+"/6 | "+(identity||"Joining"));
  $("room").textContent=room;$("retry-room").hidden=roomReady;$("start").disabled=!roomReady;$("vr2").disabled=!roomReady;$("vr").disabled=!roomReady;
- if(id>0&&!spawned){spawned=true;const sp=[[-1.8,3.1],[0,3.1],[1.8,3.1],[-1.8,5.0],[0,5.0],[1.8,5.0]][id-1];travel(...sp)}
+ if(id>0&&!spawned){spawned=true;const sp=[[0,3.8],[0,.5],[-2.3,1.5],[2.3,1.5],[-2.3,4.5],[2.3,4.5]][id-1];travel(...sp);const angle=Math.atan2(-sp[0],-(2.2-sp[1]));rig.object3D.rotation.y=-angle;rig.object3D.updateMatrixWorld(true)}
  if(before&&!roomReady&&started){started=false;$("intro").hidden=false;if(xrSession())scene.exitVR();info("Connection lost. Rejoin the room.")}
  guideSignature="";
 }
@@ -1081,7 +1118,7 @@ function tick(time,dt){
  updateHands(time);updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
  wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);if(dropBtn.object3D.visible!==!!trophyHold)visible(dropBtn,!!trophyHold);
  for(const a of avatarMap.values()){
-  const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
+  const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;animateAvatarGLB(a,dt);
   a.hands.forEach((hand,i)=>{let t=new T.Vector3(...(i===0?q.l:q.r)).sub(root.position);
    if(i===1&&a.wave>Date.now()){t.x+=.13*Math.sin(time*.012);t.y+=.35}
    hand.object3D.position.lerp(t,alpha);
