@@ -1,0 +1,21 @@
+name: Heritage Quest six-client WebRTC check
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/heritage-v4-network.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright-core@1.51.1
+      - name: Verify six independent browser peers
+        run: |
+          python3 -m http.server 8091 --bind 127.0.0.1 >/tmp/heritage-net.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          node american-landmarks/qa-network-v4.cjs
