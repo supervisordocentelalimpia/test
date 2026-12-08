@@ -10,17 +10,23 @@ const palette=[B,R,"#8a5cb9","#208f77","#b36f26","#5268b7"];
 const p=(x,y,z)=>[x,y,z].join(" ");
 let mask=0,unlocked=false,escaped=false,roomNet=null,slot=0,players=1,netMessage="Connecting...",waveUntil=0,code="",started=false;
 let musicOn=true,audioCtx=null,musicTimer=null,scoreIndex=0,voiceOn=true;
-const narrators=[{id:"emma",name:"Emma",label:"US female"},{id:"alex",name:"Alex",label:"US male"},{id:"jordan",name:"Jordan",label:"US male"}];
+const legacyVoices=[{id:"emma",name:"Emma",label:"Classic US female",kind:"legacy"},{id:"alex",name:"Alex",label:"Classic US male",kind:"legacy"},{id:"jordan",name:"Jordan",label:"Classic US male",kind:"legacy"}];
+let narrators=[...legacyVoices],neuralVoices=[],savedVoice="",voiceChoiceMade=false,voiceManifestStatus="Checking neural voices...";
+const legacyCues=new Set(["test","liberty","washington","lincoln","complete"]);
 const voiceLines={
  test:"Welcome, explorers. Your audio is working. Let's discover American history!",
  liberty:"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
  washington:"This monument honors the first president of the United States. Notice its tall, four-sided shape.",
  lincoln:"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",
- complete:"Congratulations, explorers! Mission complete. You escaped the museum together!"
+ complete:"Congratulations, explorers! Mission complete. You escaped the museum together!",
+ welcome:"Welcome to Heritage Quest. Visit the three galleries and solve each challenge. Remember the year and the digit you collect. Press A on your right controller to travel to your next objective.",
+ collected:"Excellent! Your team has collected another digit. Check your explorer guide and choose your next challenge.",
+ archive:"All three digits are collected. Compare the dedication dates. Enter the digits from the oldest monument to the newest, then select Enter.",
+ unlocked:"The archive is open. Follow the green marker to the reward room."
 };
 let narrator=0,narrationActive=false,voiceVolume=.9,activeSource=null,activeAudio=null,voiceRun=0;
 const buffers=new Map(),loading=new Map(),voicePanels=[],audioPanels=[];
-try{const saved=localStorage.getItem("heritage-narrator");let i=narrators.findIndex(x=>x.id===saved);if(i>=0)narrator=i}catch(e){}
+try{savedVoice=localStorage.getItem("heritage-voice-v3")||""}catch(e){}
 
 const avatarMap=new Map(),badgePanels=[],nearControls=[],statuses=[],audioButtons=[],musicButtons=[],doorParts=[],answerPanels=[];
 function el(tag,a={},par=world){const e=document.createElement(tag);Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));par.appendChild(e);return e}
@@ -93,7 +99,10 @@ function getBuffer(id,cue){
  const promise=fetch(voiceFile(id,cue),{cache:"force-cache"}).then(r=>{if(!r.ok)throw Error("Audio HTTP "+r.status);return r.arrayBuffer()}).then(a=>{if(!audioCtx)throw Error("No Web Audio");return audioCtx.decodeAudioData(a)}).then(b=>{buffers.set(key,b);return b}).finally(()=>loading.delete(key));
  loading.set(key,promise);return promise;
 }
-function prefetch(){if(!audioCtx)return;const id=narrators[narrator].id;for(const cue of Object.keys(voiceLines))getBuffer(id,cue).catch(()=>{})}
+function prefetch(){
+ if(!audioCtx)return;const v=narrators[narrator];if(!v||v.kind==="device")return;
+ for(const cue of (v.kind==="neural"?Object.keys(voiceLines):legacyCues))getBuffer(v.id,cue).catch(()=>{});
+}
 function stopNarration(){
  voiceRun++;narrationActive=false;
  if(activeSource){try{activeSource.stop()}catch(e){}activeSource=null}
@@ -101,35 +110,82 @@ function stopNarration(){
  if("speechSynthesis" in window)try{speechSynthesis.cancel()}catch(e){}
 }
 function finishVoice(run,message){if(run!==voiceRun)return;narrationActive=false;activeSource=null;activeAudio=null;audioStatus(message)}
-function chooseVoice(i,preview=false){
- narrator=((Number(i)||0)%narrators.length+narrators.length)%narrators.length;stopNarration();
- const name=narrators[narrator].name;const sel=$("narrator");if(sel)sel.value=String(narrator);
- const sel2=$("narrator-small");if(sel2)sel2.value=String(narrator);
- for(const b of voicePanels)textPanel(b,"VOICE: "+name.toUpperCase());
- try{localStorage.setItem("heritage-narrator",narrators[narrator].id)}catch(e){}
- audioStatus(name+" selected | American English");
+function usVoices(){
+ try{return (window.speechSynthesis?.getVoices()||[]).filter(v=>/^en[-_]us$/i.test(v.lang)).sort((a,b)=>Number(/Google US English/i.test(b.name))-Number(/Google US English/i.test(a.name))||a.name.localeCompare(b.name))}catch(e){return []}
+}
+function populateVoiceMenus(){
+ for(const id of ["narrator","narrator-small"]){
+  const select=$(id);if(!select)continue;select.replaceChildren();
+  for(const [kind,heading] of [["device","Device voices (US English)"],["neural","Neural US recordings"],["legacy","Classic backup voices"]]){
+   const g=document.createElement("optgroup");g.label=heading;
+   narrators.forEach((v,i)=>{if(v.kind===kind){const o=document.createElement("option");o.value=String(i);o.textContent=v.name+" | "+v.label;g.appendChild(o)}});
+   if(g.children.length)select.appendChild(g);
+  }
+  select.value=String(narrator);
+ }
+ const meta=$("voice-pool-status");
+ if(meta)meta.textContent=(usVoices().some(v=>/Google US English/i.test(v.name))?"Google US English available. ":"Google US English is shown only if installed on this device. ")+voiceManifestStatus;
+}
+function chooseVoice(i,preview=false,manual=true){
+ narrator=((Number(i)||0)%narrators.length+narrators.length)%narrators.length;
+ stopNarration();const v=narrators[narrator];if(!v)return;
+ if(manual){voiceChoiceMade=true;savedVoice=v.id;try{localStorage.setItem("heritage-voice-v3",savedVoice)}catch(e){}}
+ for(const id of ["narrator","narrator-small"])if($(id))$(id).value=String(narrator);
+ for(const b of voicePanels)textPanel(b,"VOICE: "+v.name.toUpperCase().slice(0,25));
+ audioStatus(v.name+" selected | American English");
  if(preview)playVoice("test");else if(audioCtx)prefetch();
 }
-function browserFallback(cue,run,id){
- if(run!==voiceRun)return;
- try{
-  const voices=window.speechSynthesis?.getVoices()||[],us=voices.filter(x=>/^en[-_]us$/i.test(x.lang));
-  if(us.length){
-   const u=new SpeechSynthesisUtterance(voiceLines[cue]);u.voice=us[narrator%us.length];u.lang="en-US";u.rate=.91;
-   u.onstart=()=>audioStatus("Playing device US voice (backup)");
-   u.onend=()=>finishVoice(run,"Narration finished | Device voice");
-   u.onerror=()=>finishVoice(run,"Audio unavailable. Read the on-screen clue.");
-   window.speechSynthesis.speak(u);return
-  }
- }catch(e){}
- finishVoice(run,"Audio unavailable. Read the clue or tap TEST SOUND again.");
+function refreshVoices(){
+ const old=narrators[narrator],device=usVoices().map(v=>({id:"device:"+v.voiceURI,name:v.name,label:"Browser US voice",kind:"device",voice:v}));
+ narrators=[...device,...neuralVoices,...legacyVoices];
+ let target=narrators.findIndex(v=>v.id===savedVoice);
+ if(target<0&&voiceChoiceMade&&old)target=narrators.findIndex(v=>v.id===old.id);
+ if(target<0)target=narrators.findIndex(v=>v.kind==="device"&&/Google US English/i.test(v.name));
+ if(target<0)target=narrators.findIndex(v=>v.id==="heart");
+ if(target<0)target=narrators.findIndex(v=>v.kind==="device");
+ if(target<0)target=narrators.findIndex(v=>v.kind==="neural");
+ if(target<0)target=0;
+ narrator=target;populateVoiceMenus();
+ const v=narrators[narrator];
+ for(const b of voicePanels)textPanel(b,"VOICE: "+v.name.toUpperCase().slice(0,25));
+ if(!narrationActive)audioStatus(v.name+" selected | American English");
+ if(audioCtx)prefetch();
 }
-async function playVoice(cue){
- if(!voiceLines[cue])return;
- stopNarration();const run=voiceRun,id=narrators[narrator].id,name=narrators[narrator].name;
- narrationActive=true;audioStatus("Loading "+name+"'s narration...");
- // Resume from the user's interaction, then play a decoded, same-origin recording.
- const ready=await wakeAudio();
+function initVoicePool(){
+ refreshVoices();
+ if(window.speechSynthesis)window.speechSynthesis.addEventListener("voiceschanged",refreshVoices);
+ fetch(new URL("audio/neural-voices.json?v=3.0",location.href),{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Neural pack not published");return r.json()}).then(m=>{
+  if(m.language!=="en-US"||!Array.isArray(m.voices))throw Error("Invalid voice manifest");
+  neuralVoices=m.voices.filter(v=>/^(heart|bella|michael|fenrir)$/.test(v.id)).map(v=>({id:v.id,name:v.name,label:v.label,kind:"neural"}));
+  voiceManifestStatus=neuralVoices.length+" neural US narrators ready.";refreshVoices();
+ }).catch(()=>{voiceManifestStatus="Neural voice pack not available yet; device and classic voices remain usable.";populateVoiceMenus()});
+}
+function browserSpeak(cue,run,v,onFail){
+ if(run!==voiceRun)return false;
+ const available=usVoices(),voice=v?.voice||available[0];if(!voice)return false;
+ try{
+  const u=new SpeechSynthesisUtterance(voiceLines[cue]);u.voice=voice;u.lang="en-US";u.rate=.94;u.volume=voiceVolume;
+  let didStart=false,settled=false;
+  const fail=()=>{if(settled||run!==voiceRun)return;settled=true;clearTimeout(watchdog);onFail()};
+  const watchdog=setTimeout(()=>{if(!didStart&&!settled&&run===voiceRun){settled=true;try{window.speechSynthesis.cancel()}catch(e){}onFail()}},3200);
+  u.onstart=()=>{if(run!==voiceRun)return;didStart=true;clearTimeout(watchdog);audioStatus("Playing "+voice.name)};
+  u.onend=()=>{if(settled)return;settled=true;clearTimeout(watchdog);finishVoice(run,"Narration finished | "+voice.name)};
+  u.onerror=fail;
+  window.speechSynthesis.speak(u);return true
+ }catch(e){return false}
+}
+function bestRecording(cue,except){
+ return neuralVoices.find(v=>v.id!==except)||(legacyCues.has(cue)?legacyVoices.find(v=>v.id!==except):null);
+}
+async function recordedPlay(cue,run,v,allowFallback=true){
+ if(run!==voiceRun)return;
+ if(!v||(v.kind==="legacy"&&!legacyCues.has(cue))){
+  const alt=bestRecording(cue,v?.id);
+  if(alt){await recordedPlay(cue,run,alt,false);return}
+  if(browserSpeak(cue,run,null,()=>finishVoice(run,"Read the on-screen instructions.")))return;
+  finishVoice(run,"Read the on-screen instructions.");return;
+ }
+ const id=v.id,name=v.name,ready=await wakeAudio();
  if(run!==voiceRun)return;
  if(ready){
   try{
@@ -138,17 +194,34 @@ async function playVoice(cue){
    const source=audioCtx.createBufferSource(),gain=audioCtx.createGain();source.buffer=buffer;gain.gain.value=voiceVolume;
    source.connect(gain);gain.connect(audioCtx.destination);activeSource=source;
    source.onended=()=>finishVoice(run,"Narration finished | "+name);source.start();
-   audioStatus("Playing "+name+" | American English");return
+   audioStatus("Playing "+name+" | "+(v.kind==="neural"?"Neural US":"US recording"));return
   }catch(e){console.warn("Museum narration Web Audio:",e)}
  }
  if(run!==voiceRun)return;
- // HTML media is a second path for implementations without working Web Audio.
+ let handled=false;
+ const fallback=()=>{
+  if(handled||run!==voiceRun)return;handled=true;activeAudio=null;
+  const alt=allowFallback?bestRecording(cue,id):null;
+  if(alt){recordedPlay(cue,run,alt,false);return}
+  if(browserSpeak(cue,run,null,()=>finishVoice(run,"Audio unavailable. Read the on-screen clue.")))return;
+  finishVoice(run,"Audio unavailable. Read the on-screen clue.");
+ };
  try{
   const media=new Audio(voiceFile(id,cue));activeAudio=media;media.volume=voiceVolume;media.preload="auto";
-  media.onended=()=>finishVoice(run,"Narration finished | "+name);
-  media.onerror=()=>{if(run===voiceRun){activeAudio=null;browserFallback(cue,run,id)}};
-  await media.play();if(run!==voiceRun){media.pause();return}audioStatus("Playing "+name+" | American English");
- }catch(e){if(run===voiceRun){activeAudio=null;browserFallback(cue,run,id)}}
+  media.onended=()=>finishVoice(run,"Narration finished | "+name);media.onerror=fallback;
+  await media.play();if(run!==voiceRun){media.pause();return}if(!handled)audioStatus("Playing "+name+" | American English");
+ }catch(e){fallback()}
+}
+let lastCue="welcome";
+function playVoice(cue){
+ if(!voiceLines[cue])return;
+ stopNarration();lastCue=cue;const run=voiceRun,v=narrators[narrator];
+ if(!v)return;narrationActive=true;audioStatus("Loading "+v.name+"'s narration...");
+ wakeAudio();
+ if(v.kind==="device"){
+  // Speak synchronously within the interaction for browser autoplay rules.
+  if(!browserSpeak(cue,run,v,()=>recordedPlay(cue,run,bestRecording(cue),false)))recordedPlay(cue,run,bestRecording(cue),false);
+ }else recordedPlay(cue,run,v);
 }
 function testSound(){wakeAudio().then(ok=>{if(ok)tone(660,.22,0,.12,"triangle")});playVoice("test");prefetch()}
 function narrate(words,feedback){textPanel(feedback,words);const cue=Object.keys(voiceLines).find(k=>voiceLines[k]===words);if(cue&&voiceOn)playVoice(cue);else audioStatus("Read the on-screen clue.")}
@@ -221,7 +294,7 @@ const teamHint=label(0,-.58,.055,4.7,.55,"Talk to your teammates in English.",te
 const mus=button(-1.5,-1.04,.06,1.5,.35,"MUSIC ON",musicToggle,team,N,16);musicButtons.push(mus);
 const voiceBoard=group(0,-1.9,.04,team);
 box(0,0,-.055,5.2,.94,.09,NAVY,voiceBoard);
-const voiceBtn=button(-1.22,.16,.025,2.25,.35,"VOICE: EMMA",()=>chooseVoice(narrator+1,true),voiceBoard,N,23);voicePanels.push(voiceBtn);
+const voiceBtn=button(-1.22,.16,.025,2.25,.35,"CHOOSE VOICE",()=>chooseVoice(narrator+1,true),voiceBoard,N,23);voicePanels.push(voiceBtn);
 button(1.22,.16,.025,2.25,.35,"TEST SOUND",testSound,voiceBoard,R,22);
 const audioBoard=label(0,-.24,.027,4.9,.34,"Tap TEST SOUND to activate narration.",voiceBoard,NAVY,W,49);audioPanels.push(audioBoard);
 
@@ -495,7 +568,7 @@ function tick(time,dt){
 AFRAME.registerComponent("heritage-loop",{tick});
 scene.setAttribute("heritage-loop","");
 function start(){
- if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;
+ if(started)return;started=true;wakeAudio().then(ok=>{if(ok){musicStep();prefetch()}});$("intro").hidden=true;info("Visit Gallery 1 or press A / Next objective.");if(narrators[narrator]?.kind!=="legacy")playVoice("welcome");
  if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,receive,remove,status:networkStatus});
  else networkStatus("Solo mode",1,0,"offline");
 }
@@ -507,7 +580,7 @@ $("test-audio-small").onclick=testSound;
 $("narrator").onchange=e=>chooseVoice(e.target.value,true);
 $("narrator-small").onchange=e=>chooseVoice(e.target.value,true);
 $("voice-volume").oninput=e=>{voiceVolume=Number(e.target.value);if(activeAudio)activeAudio.volume=voiceVolume};
-chooseVoice(narrator,false);
+initVoicePool();
 $("reconnect").onclick=()=>roomNet&&roomNet.retry();
 $("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (letters and numbers).");if(room&&/^[a-z0-9-]{3,40}$/i.test(room)){const u=new URL(location.href);u.searchParams.set("room",room.toLowerCase());location.href=u.toString()}};
 $("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
