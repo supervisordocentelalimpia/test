@@ -1,0 +1,51 @@
+name: Heritage Quest audio assets
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/heritage-audio.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synthesize American English narrators
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flite ffmpeg
+          mkdir -p american-landmarks/audio
+          tmp=$(mktemp -d)
+          while IFS='|' read -r id voice; do
+            while IFS='|' read -r cue words; do
+              flite -voice "$voice" -t "$words" -o "$tmp/cue.wav"
+              ffmpeg -nostdin -hide_banner -loglevel error -y -i "$tmp/cue.wav" -af "loudnorm=I=-16:TP=-1.5:LRA=11" -ac 1 -ar 22050 -c:a libmp3lame -b:a 48k "american-landmarks/audio/${id}-${cue}.mp3"
+            done <<'CLIPS'
+          test|Welcome, explorers. Your audio is working. Let's discover American history!
+          liberty|Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.
+          washington|This monument honors the first president of the United States. Notice its tall, four-sided shape.
+          lincoln|In nineteen sixty-three, Martin Luther King Junior gave his historic I Have a Dream speech at the Lincoln Memorial.
+          complete|Congratulations, explorers! Mission complete. You escaped the museum together!
+          CLIPS
+          done <<'VOICES'
+          emma|slt
+          alex|rms
+          jordan|kal16
+          VOICES
+          rm -rf "$tmp"
+          for f in american-landmarks/audio/*.mp3; do ffprobe -v error -show_entries format=duration -of csv=p=0 "$f"; done
+      - name: Commit generated narration only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add american-landmarks/audio/*.mp3
+          if ! git diff --cached --quiet; then
+            git commit -m "Generate three prerecorded American English narrators"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
