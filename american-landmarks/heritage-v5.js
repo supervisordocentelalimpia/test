@@ -127,7 +127,7 @@ function wakeAudio(){
  if(!musicTimer){musicTimer=setInterval(musicStep,3333)}
  return Promise.resolve(resumed).then(()=>audioCtx.state==="running").catch(()=>false);
 }
-function musicToggle(){wakeAudio();musicOn=!musicOn;$("music").textContent=musicOn?"Music: on":"Music: off";musicButtons.forEach(b=>textPanel(b,musicOn?"MUSIC ON":"MUSIC OFF"));if(musicOn)musicStep()}
+function musicToggle(){wakeAudio();musicOn=!musicOn;$("music").textContent=musicOn?"Lo-fi: on":"Lo-fi: off";musicButtons.forEach(b=>textPanel(b,musicOn?"MUSIC ON":"MUSIC OFF"));if(musicOn)musicStep()}
 function voiceFile(id,cue){return new URL("audio/"+id+"-"+cue+".mp3?v=2.1",location.href).href}
 function getBuffer(id,cue){
  const key=id+":"+cue;if(buffers.has(key))return Promise.resolve(buffers.get(key));if(loading.has(key))return loading.get(key);
@@ -824,7 +824,7 @@ const trophyHand=makeTrophy(world,.37);visible(trophyHand,false);
 const trophyTarget=box(0,1.30,13.8,1.4,1.7,1.4,G);
 trophyTarget.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});
 trophyTarget.setAttribute("data-interactive","true");trophyTarget.setAttribute("data-trophy","true");trophyTarget.classList.add("hit");visible(trophyTarget,false);
-const tossHit=box(0,.25,0,.42,.56,.42,G,trophyHand);tossHit.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});tossHit.setAttribute("data-interactive","true");tossHit.setAttribute("data-trophy","true");visible(trophyHand,false);
+const tossHit=box(0,.48,0,.95,1.10,.95,G,trophyHand);tossHit.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});tossHit.setAttribute("data-interactive","true");tossHit.setAttribute("data-trophy","true");visible(trophyHand,false);
 const holdSign=group(0,2.28,13.1);label(0,0,0,3.25,.45,"HOLD • PASS • CATCH",holdSign,NAVY,W,22);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
 let trophyState=null,trophySeq=0,prevHand=null,throwVelocity=new T.Vector3();
 function trophyPacket(){return trophyState?{...trophyState,p:[...trophyState.p],v:[...trophyState.v]}:null}
@@ -904,9 +904,9 @@ function snapTurn(degrees){
  const after=worldPos(head);rig.object3D.position.x+=old.x-after.x;rig.object3D.position.z+=old.z-after.z;
 }
 function stick(input){const a=input?.gamepad?.axes||[];return a.length>=4?[a[2]||0,a[3]||0]:[a[0]||0,a[1]||0]}
-function comfortToggle(){comfortMode=!comfortMode;$("comfort").textContent=comfortMode?"Movement: teleport":"Movement: walk";info(comfortMode?"Teleport-only mode.":"Walk and teleport enabled.");textPanel(comfortBtn,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT")}
+function comfortToggle(){comfortMode=!comfortMode;$("comfort").textContent=comfortMode?"Movement: teleport":"Movement: walk";info(comfortMode?"Teleport-only mode.":"Walk and teleport enabled.");textPanel(comfortBtn,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT");textPanel(wristComfort,comfortMode?"TELEPORT ONLY":"WALK + TELEPORT")}
 function updateMotion(time,dt){
- if(!started||comfortMode||grabState||trophyHold||!$("intro").hidden){moveMode=0;localVelocity.set(0,0,0);return}
+ if(!started||comfortMode||grabState||!$("intro").hidden){moveMode=0;localVelocity.set(0,0,0);return}
  const session=xrSession(),inputs=[...(session?.inputSources||[])],l=inputs.find(i=>i.handedness==="left"),r=inputs.find(i=>i.handedness==="right");
  let [x,y]=session?stick(l):[(keysDown.has("d")?1:0)-(keysDown.has("a")?1:0),(keysDown.has("s")?1:0)-(keysDown.has("w")?1:0)];
  let run=session?!!l?.gamepad?.buttons?.[3]?.pressed:keysDown.has("shift");
@@ -915,11 +915,12 @@ function updateMotion(time,dt){
  if(m>1){x/=m;y/=m}const magnitude=Math.min(1,Math.max(0,(m-.18)/.82));
  const q=head.object3D.getWorldQuaternion(new T.Quaternion()),f=new T.Vector3(0,0,-1).applyQuaternion(q);f.y=0;if(f.lengthSq()<.001)f.set(0,0,-1);f.normalize();const side=new T.Vector3(-f.z,0,f.x);
  const desired=f.multiplyScalar(-y).add(side.multiplyScalar(x));if(desired.lengthSq()>1)desired.normalize();
- const seconds=Math.min(.05,Math.max(.001,(dt||16)/1000)),speed=(run?2.55:1.35)*magnitude;
+ if(trophyHold)run=false;const seconds=Math.min(.05,Math.max(.001,(dt||16)/1000)),speed=(trophyHold?.90:run?2.55:1.35)*magnitude;
  const moving=moveWorld(desired.x*speed*seconds,desired.z*speed*seconds,seconds);moveMode=moving?(run?2:1):0;
  if(moveMode){movePhase+=seconds*(run?8.5:5.0);if(time-stepClock>(run?340:540)){stepClock=time;if(!narrationActive)tone(run?105:84,.10,0,.020,"triangle")}}
 }
-const comfortBtn=button(-1.22,-.74,.04,2.25,.34,"WALK + TELEPORT",comfortToggle,voiceBoard,N,19);
+const accessBoard=group(-4.75,1.62,6.15,world,"0 90 0");box(0,0,-.06,3.48,1.62,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
+const comfortBtn=button(0,.08,.04,3.25,.37,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
 function localVoiceStatus(message,enabled,muted,connections){
  const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=!enabled?"Enable team voice":muted?"Unmute microphone":"Mute microphone";
  const b=$("voice-chat");if(b)b.textContent=!enabled?"Enable voice":muted?"Unmute mic":"Mute mic";
@@ -928,10 +929,11 @@ function localVoiceStatus(message,enabled,muted,connections){
 }
 function toggleVoice(){connectRoom();if(roomNet)roomNet.toggleMute();else info("Voice chat requires a connected room.")}
 function stopVoice(){roomNet?.disableVoice();info("Voice chat off.")}
-const voiceWorldBtn=button(1.22,-.74,.04,2.25,.34,"ENABLE VOICE",toggleVoice,voiceBoard,R,19);voiceControls.push(voiceWorldBtn);
-const voiceOffBtn=button(0,-1.14,.04,2.45,.28,"DISCONNECT VOICE",stopVoice,voiceBoard,N,20);
+const voiceWorldBtn=button(-.80,-.39,.04,1.47,.38,"ENABLE VOICE",toggleVoice,accessBoard,R,16);voiceControls.push(voiceWorldBtn);
+const voiceOffBtn=button(.80,-.39,.04,1.47,.38,"VOICE OFF",stopVoice,accessBoard,N,16);
 const wristMic=button(-.30,-.31,.03,.59,.075,"ENABLE VOICE",toggleVoice,guideRoot,N,14);voiceControls.push(wristMic);
 button(.30,-.31,.03,.59,.075,"VOICE OFF",stopVoice,guideRoot,R,14);
+const wristComfort=button(0,-.40,.03,1.20,.075,"WALK + TELEPORT",comfortToggle,guideRoot,N,20);
 window.addEventListener("keydown",e=>{if(!["INPUT","TEXTAREA","SELECT"].includes(e.target?.tagName)){const k=e.key.toLowerCase();if(["w","a","s","d","shift"].includes(k))keysDown.add(k);if(k==="arrowleft")snapTurn(30);if(k==="arrowright")snapTurn(-30)}});
 window.addEventListener("keyup",e=>keysDown.delete(e.key.toLowerCase()));window.addEventListener("blur",()=>keysDown.clear());
 
