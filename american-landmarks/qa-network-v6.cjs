@@ -8,10 +8,13 @@ const {chromium}=require('playwright-core');const assert=require('node:assert/st
   await Promise.all([a,b].map(p=>p.waitForFunction(()=>!document.getElementById('start').disabled,{timeout:65000})));
   await a.click('#start');await b.click('#start');
   await Promise.all([a,b].map(p=>p.waitForFunction(()=>document.querySelector('[id^="explorer-"]')&&document.getElementById('network').textContent.includes('2/6'),{timeout:65000})));
+  await Promise.all([a,b].map(p=>p.waitForFunction(()=>document.querySelector('[id^="explorer-"][data-model-ready="true"]'),{timeout:45000})));
+  console.log('PASS: credited animated GLB avatars loaded on both actual museum pages.');
   const as=await a.evaluate(()=>({h:document.getElementById('head').object3D.getWorldPosition(new AFRAME.THREE.Vector3()).toArray(),peer:document.querySelector('[id^="explorer-"]').object3D.position.toArray()}));
   assert(Math.hypot(as.h[0]-as.peer[0],as.h[2]-as.peer[2])>.6);
   console.log('PASS: two actual WebGL museum pages render remote avatar entities and distinct spawn positions.');
   await a.screenshot({path:'/tmp/heritage-v6-peer.png'});
+  await b.keyboard.down('w');try{await a.waitForFunction(()=>document.querySelector('[id^="avatar-model-"][data-animation="walk"]'),{timeout:12000});console.log('PASS: remote walk animation observed in actual museum.')}finally{await b.keyboard.up('w')}
   await a.click('#voice-chat');await a.waitForFunction(()=>document.getElementById('voice-chat').textContent.includes('Mute mic'),{timeout:20000});
   await Promise.all([a,b].map(p=>p.waitForFunction(()=>document.getElementById('voice-status').textContent.includes('1 voice peers'),{timeout:40000})));
   console.log('PASS: microphone sender and receive-only listener negotiate audio in actual app.');
