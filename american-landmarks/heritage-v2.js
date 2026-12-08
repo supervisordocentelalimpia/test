@@ -28,7 +28,8 @@ let narrator=0,narrationActive=false,voiceVolume=.9,activeSource=null,activeAudi
 const buffers=new Map(),loading=new Map(),voicePanels=[],audioPanels=[];
 try{savedVoice=localStorage.getItem("heritage-voice-v3")||""}catch(e){}
 
-const avatarMap=new Map(),badgePanels=[],nearControls=[],statuses=[],audioButtons=[],musicButtons=[],doorParts=[],answerPanels=[];
+const avatarMap=new Map(),badgePanels=[],nearControls=[],statuses=[],audioButtons=[],musicButtons=[],doorParts=[],answerPanels=[],digitBoards=[];
+let guideUI=null,guideEnabled=true,lastMessage="",messageUntil=0,guideSignature="";
 function el(tag,a={},par=world){const e=document.createElement(tag);Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));par.appendChild(e);return e}
 function group(x,y,z,par=world,rot="0 0 0"){return el("a-entity",{position:p(x,y,z),rotation:rot},par)}
 function box(x,y,z,w,h,d,color,par=world,rot="0 0 0"){return el("a-box",{position:p(x,y,z),width:w,height:h,depth:d,color,rotation:rot,material:"roughness:0.88;metalness:0"},par)}
@@ -54,16 +55,17 @@ function click(e,fn){
  return e;
 }
 function button(x,y,z,w,h,value,fn,par=world,bg=B,wrap=22){
+ bg=bg===B?"#2257a0":bg===R?"#bd1035":bg===GREEN?"#146443":bg;
  const g=group(x,y,z,par);box(0,-.025,-.035,w+.04,h+.04,.07,NAVY,g);box(0,0,-.015,w+.025,h+.025,.06,G,g);
  const face=plane(0,0,.025,w,h,bg,g);g.face=face;
  g.label=txt(0,0,.05,w*.89,value,W,g,wrap);
  const tint=()=>face.setAttribute("material","color",bg);
- face.addEventListener("mouseenter",()=>face.setAttribute("material","color","#557dbf"));
+ face.addEventListener("mouseenter",()=>face.setAttribute("material","color","#273591"));
  face.addEventListener("mouseleave",tint);
  click(face,()=>{sfx("tap");fn()});return g;
 }
 function textPanel(e,s){set(e.label,s)}
-function info(s){$("message").textContent=s;for(const panel of statuses)textPanel(panel,s)}
+function info(s){$("message").textContent=s;lastMessage=s;messageUntil=Date.now()+6500;guideSignature="";for(const panel of statuses)textPanel(panel,s)}
 function tone(freq,dur,delay=0,vol=.06,type="sine"){
  if(!audioCtx||audioCtx.state!=="running")return;
  const o=audioCtx.createOscillator(),g=audioCtx.createGain(),start=audioCtx.currentTime+delay;
@@ -250,7 +252,7 @@ function pad(x,z,name,kind=B,allowed=()=>true){
  const g=group(x,.028,z);cyl(0,0,0,.48,.045,NAVY,g, .48,24);
  cyl(0,.028,0,.42,.018,kind,g,.42,24);const ring=el("a-ring",{position:"0 .045 0",rotation:"-90 0 0",radiusInner:.31,radiusOuter:.38,material:"shader:flat;color:#fffdf7;side:double"},g);
  const hit=plane(0,.053,0,.86,.86,kind,g,"-90 0 0");hit.setAttribute("material",{shader:"flat",color:kind,transparent:true,opacity:0.001,depthWrite:false});
- txt(0,.064,.64,1.5,name,W,g,17,"center","-90 0 0");
+ txt(0,.064,.70,1.7,name,NAVY,g,17,"center","-90 0 0");
  click(hit,()=>{if(allowed())travel(x,z);else info("The archive is still locked.")});
  stops.push({x,z,name,allowed});return g;
 }
@@ -258,7 +260,7 @@ function worldPos(e){return e.object3D.getWorldPosition(new T.Vector3())}
 function travel(x,z){
  const local=head.object3D.position;
  const dx=scene.is("vr-mode")?local.x:0,dz=scene.is("vr-mode")?local.z:0;
- rig.object3D.position.set(x-dx,0,z-dz);sfx("travel");if(roomNet)roomNet.broadcast();
+ rig.object3D.position.set(x-dx,0,z-dz);guideSignature="";sfx("travel");if(roomNet)roomNet.broadcast();
 }
 function at(x,z,d=4){const q=worldPos(head);return Math.hypot(q.x-x,q.z-z)<=d}
 function nav(x,y,z,par=world,reverse=false){
@@ -292,7 +294,7 @@ const teamPanel=label(0,.58,.055,4.8,.45,"Connecting...",team,N);
 const digitPanel=label(0,-.02,.055,4.8,.5,"LIBERTY  ?    WASHINGTON  ?    LINCOLN  ?",team,NAVY,W,46);
 const teamHint=label(0,-.58,.055,4.7,.55,"Talk to your teammates in English.",team,NAVY,W,36);
 const mus=button(-1.5,-1.04,.06,1.5,.35,"MUSIC ON",musicToggle,team,N,16);musicButtons.push(mus);
-const voiceBoard=group(0,-1.9,.04,team);
+const voiceBoard=group(0,-1.6,.04,team);
 box(0,0,-.055,5.2,.94,.09,NAVY,voiceBoard);
 const voiceBtn=button(-1.22,.16,.025,2.25,.35,"CHOOSE VOICE",()=>chooseVoice(narrator+1,true),voiceBoard,N,23);voicePanels.push(voiceBtn);
 button(1.22,.16,.025,2.25,.35,"TEST SOUND",testSound,voiceBoard,R,22);
@@ -300,7 +302,7 @@ const audioBoard=label(0,-.24,.027,4.9,.34,"Tap TEST SOUND to activate narration
 
 button(0,-1.04,.06,1.35,.35,"WAVE",()=>{waveUntil=Date.now()+2500;info("You waved to your team.");if(roomNet)roomNet.broadcast()},team,R,16);
 button(1.5,-1.04,.06,1.5,.35,"RECONNECT",()=>roomNet&&roomNet.retry(),team,N,16);
-for(let x of [-10,0,10]){pad(x,3.8,"GALLERY");pad(x,-3.7,"EXHIBIT");}
+for(let i=0;i<3;i++)pad(data[i].center,3.8,"GALLERY "+(i+1),B);
 pad(0,5.8,"LOBBY");pad(0,7.25,"ARCHIVE",R);pad(-3.15,7.22,"KEYPAD",R);
 nav(0,1.05,7.9,world,true);
 // Flags and star details: original geometric artwork, not official seals.
@@ -386,10 +388,10 @@ function room(d,i){
  const kiosk=group(0,1.65,-6.1,g);box(0,0,-.13,3.12,2.68,.17,NAVY,kiosk);
  box(0,1.34,-.04,3.18,.10,.08,G,kiosk);
  const title=label(0,1.08,0,3.0,.36,"CHALLENGE "+(i+1)+"  |  "+(i===0?"PHOTO RESTORATION":i===1?"CIVIC KNOWLEDGE":"HISTORICAL VOICES"),kiosk,d.theme,W,34);
- const instruction=label(0,.66,.01,2.9,.43,"Approach the blue floor marker.",kiosk,NAVY,W,36);
- const detail=label(0,.11,.02,2.88,.60,"Study the monument, photograph, and dedication date.",kiosk,NAVY,W,39);
+ const instruction=label(0,.66,.01,2.9,.43,"Select the CHALLENGE floor marker or press A.",kiosk,NAVY,W,31);
+ const detail=label(0,.11,.02,2.88,.60,"1. Study the exhibit.\n2. Listen to the clue.\n3. Start the challenge.",kiosk,NAVY,W,30);
  const start=button(0,-.48,.03,2.65,.43,"START CHALLENGE",()=>openChallenge(i),kiosk,R,24);
- const listen=button(-.74,-1.0,.04,1.30,.34,"LISTEN",()=>narrate(d.clue,detail),kiosk,N,14);
+ const listen=button(-.74,-1.0,.04,1.30,.34,"PLAY CLUE",()=>narrate(d.clue,detail),kiosk,N,16);
  const back=button(.74,-1.0,.04,1.30,.34,"LOBBY",()=>travel(0,4),kiosk,B,14);
  const challenge=group(0,1.68,-5.95,g);
  box(0,0,-.14,4.45,3.26,.16,NAVY,challenge);box(0,1.62,-.04,4.52,.11,.08,G,challenge);
@@ -398,20 +400,32 @@ function room(d,i){
  const close=button(1.64,-1.00,.05,.82,.30,"BACK",()=>closeChallenge(i),challenge,N,13);
  badgePanels.push({award,feedback,instruction,start,detail,challenge,kiosk,listen,close});
  nearControls.push({d,instruction,start});
+ // A large collectible-number display remains available when the challenge closes.
+ const reward=group(3.45,1.76,-6.65,g);
+ box(0,0,-.075,1.40,1.94,.15,G,reward);
+ plane(0,0,.012,1.30,1.84,NAVY,reward);
+ const flagTitle=label(0,.71,.024,1.25,.24,"YOUR TEAM DIGIT",reward,N,W,18);
+ const digit=txt(0,.10,.045,1.06,"?",G,reward,2);
+ const year=label(0,-.52,.023,1.25,.28,"DEDICATED "+d.year,reward,NAVY,W,17);
+ const rewardState=label(0,-.79,.025,1.24,.23,"LOCKED",reward,R,W,13);
+ digitBoards.push({digit,rewardState,flagTitle});
+
  visible(challenge,false);
  pad(d.center,-3.9,"CHALLENGE",B);
- pad(d.center-2.4,-6.75,"MODEL",B);pad(d.center+2.9,-7.1,"PHOTO",B);pad(d.center,-1.95,"LOBBY",R);
+ pad(d.center-2.4,-6.75,"MODEL",B);pad(d.center+2.9,-7.1,"PHOTO",B);pad(d.center,-1.95,"ENTRANCE",R);
  // Navigation strip faces the gallery entrance; teleport buttons supplement floor markers.
  nav(0,3.02,-5.92,g);
 }
 data.forEach(room);
 function openChallenge(i){
- if(!at(data[i].center,-5.95,4.15)){info("Move to the blue challenge marker first.");return}
+ if(!at(data[i].center,-5.95,4.15)){info("Move to the blue CHALLENGE marker first.");return}
+ guideSignature="";
  const b=badgePanels[i];visible(b.kiosk,false);visible(b.challenge,true);
  if(mask&(1<<i))textPanel(b.feedback,"Team collected digit "+data[i].number+" | Dedicated "+data[i].year);
  else textPanel(b.feedback,i===0?"Select two tiles to swap them.":i===1?"Choose the correct answer.":"Listen or read the clue, then answer.");
+ info(i===0?"Match all six pieces to the reference photo.":i===1?"Choose the correct person to earn a digit.":"Play or read the clue, then choose the speech.");
 }
-function closeChallenge(i){visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true)}
+function closeChallenge(i){visible(badgePanels[i].challenge,false);visible(badgePanels[i].kiosk,true);guideSignature=""}
 // A genuine 2-column x 3-row picture puzzle. Each tile has its own UV crop.
 // Use the same source photo on the reference wall and the canvas tiles.
 const pg=badgePanels[0].challenge, order=[4,0,3,5,1,2], tiles=[],textures=[],tileSizeW=.64,tileSizeH=.64;
@@ -437,12 +451,14 @@ for(let i=0;i<6;i++){
  const im=imagePlane(0,0,.025,tileSizeW,tileSizeH,textures[order[i]],g);tiles.push({im,bg});
  click(im,()=>chooseTile(i));
 }
-function renderTiles(){tiles.forEach((t,i)=>{t.im.getObject3D("mesh").material.map=textures[order[i]];t.im.getObject3D("mesh").material.needsUpdate=true;t.bg.setAttribute("color",selected===i?"#ffffff":G)})}
+function renderTiles(){tiles.forEach((t,i)=>{t.im.getObject3D("mesh").material.map=textures[order[i]];t.im.getObject3D("mesh").material.needsUpdate=true;t.bg.setAttribute("color",selected===i?"#3080e3":G)})}
 function chooseTile(i){
- if(selected===i){selected=-1;renderTiles();return}
- if(selected<0){selected=i;renderTiles();return}
+ if(selected===i){selected=-1;renderTiles();textPanel(badgePanels[0].feedback,"Select any tile to begin.");return}
+ if(selected<0){selected=i;renderTiles();textPanel(badgePanels[0].feedback,"Piece selected. Choose a second piece.");return}
  [order[selected],order[i]]=[order[i],order[selected]];selected=-1;renderTiles();sfx("tap");
- if(order.every((x,j)=>x===j))complete(0);
+ const matched=order.filter((x,j)=>x===j).length;
+ if(matched===6)complete(0);
+ else textPanel(badgePanels[0].feedback,matched+" / 6 pieces in place. Keep swapping.");
 }
 button(1.62,.53,.05,.88,.37,"RESET",()=>{order.splice(0,6,4,0,3,5,1,2);selected=-1;renderTiles();if(!(mask&1))textPanel(badgePanels[0].feedback,"Select two tiles to swap.")},pg,N,12);
 // Washington: question from the exhibit's plaque and monument shape.
@@ -471,8 +487,8 @@ for(let s of [-1,1]){
 }
 const lockLabel=label(0,2.52,.20,2.60,.32,"LOCKED | COLLECT 3 DIGITS",doorframe,R,W,24);
 const k=group(-3.15,1.48,8.94,world,"0 180 0");box(0,0,-.08,2.50,2.78,.15,NAVY,k);label(0,1.19,.03,2.35,.30,"ARCHIVE KEYPAD",k,R,W,24);
-const display=label(0,.83,.035,2.25,.32,"_  _  _",k,N,W,12);
-const keyNote=label(0,-1.2,.035,2.35,.42,"Oldest dedication first.",k,NAVY,W,29);
+const display=label(0,.83,.035,2.25,.44,"_  _  _",k,N,G,7);
+const keyNote=label(0,-1.18,.035,2.35,.47,"Order by dedication year: oldest to newest.",k,NAVY,W,26);
 const exitPad=pad(0,11.5,"ESCAPE",GREEN,()=>unlocked);
 visible(exitPad,false);
 let escapeGate=null;
@@ -482,10 +498,10 @@ function key(v){
  if(unlocked){textPanel(keyNote,"OPEN | Enter the reward room.");return}
  if(v==="CLEAR"){code="";drawCode();return}
  if(v==="ENTER"){
-  if((mask&7)!==7){textPanel(keyNote,"Collect all three digits first.");sfx("bad");return}
+  if((mask&7)!==7){textPanel(keyNote,"LOCKED: collect all 3 digits first.");info("Finish the remaining gallery challenges.");sfx("bad");return}
   if(code.length!==3){textPanel(keyNote,"Enter three digits.");return}
   // Order by year: Washington 1885 (4), Liberty 1886 (7), Lincoln 1922 (9).
-  if(code!=="479"){code="";drawCode();textPanel(keyNote,"Incorrect. Check the dates.");sfx("bad");return}
+  if(code!=="479"){code="";drawCode();textPanel(keyNote,"TRY AGAIN: oldest to newest.");info("Incorrect code. Compare the dedication years.");sfx("bad");return}
   mergeMask(mask|8);if(roomNet)roomNet.broadcast();return;
  }
  if(code.length<3){code+=v;drawCode()}
@@ -510,17 +526,119 @@ const returnStand=group(0,1.05,15.11,vault,"0 180 0");button(0,0,0,2.4,.40,"RETU
 function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;visible(stars,true);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if(voiceOn)playVoice("complete")}}
 function progress(){for(let i=0;i<3;i++){
  const b=badgePanels[i],solved=!!(mask&(1<<i));
+ set(digitBoards[i].digit,solved?String(data[i].number):"?");textPanel(digitBoards[i].rewardState,solved?"COLLECTED":"LOCKED");digitBoards[i].rewardState.children[0].setAttribute("material","color",solved?GREEN:R);
  if(solved){textPanel(b.award,"DIGIT COLLECTED  |  "+data[i].number+"  |  "+data[i].year);textPanel(b.feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year);textPanel(b.detail,"DIGIT "+data[i].number+" | "+data[i].year+" | Team collected");textPanel(b.start,"REVISIT CHALLENGE")}
  else{textPanel(b.award,"CHALLENGE "+(i+1));textPanel(b.start,"START CHALLENGE")}
  }
  const count=[1,2,4].filter(x=>mask&x).length;const collected=data.map((d,i)=>d.short+" "+((mask&(1<<i))?d.number:"?")).join("    ");
- textPanel(digitPanel,collected);$("digits").textContent=collected;$("progress").textContent=count+"/3 digits";
+ textPanel(digitPanel,collected);$("progress").textContent=count+"/3 digits";
+ for(let i=0;i<3;i++){const d=$("digit-"+i);if(d){d.textContent=mask&(1<<i)?data[i].number:"?";d.parentElement.classList.toggle("collected",!!(mask&(1<<i)))}}
+ guideSignature="";
  textPanel(teamHint,count===3?"All digits collected. Order them by dedication date.":"Share each digit and year with your team.");
  if((mask&15)===15&&!unlocked){unlocked=true;for(const {d,s} of doorParts)d.setAttribute("animation__open",{property:"position",to:p(s*2.48,0,.04),dur:1100,easing:"easeInOutQuad"});
- textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"ACCESS GRANTED");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win")}
+ textPanel(lockLabel,"UNLOCKED");textPanel(keyNote,"OPEN | Enter the reward room.");textPanel(display,"OPEN");visible(exitPad,true);visible(escapeGate,true);info("Archive unlocked! Follow the green marker to escape.");sfx("win")}
 }
 function mergeMask(next){const before=mask;mask|=(next&15);if((mask&7)!==7)mask&=7;if(mask!==before)progress()}
-function complete(i){const bit=1<<i,was=!!(mask&bit);mergeMask(mask|bit);if(!was){sfx("good");info(data[i].name+": digit "+data[i].number+" collected! Tell your teammates the date.");if(roomNet)roomNet.broadcast()}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
+function complete(i){const bit=1<<i,was=!!(mask&bit);mergeMask(mask|bit);if(!was){sfx("good");info("DIGIT "+data[i].number+" COLLECTED | "+data[i].name+" | "+data[i].year);if(roomNet)roomNet.broadcast();if(narrators[narrator]?.kind!=="legacy")playVoice((mask&7)===7?"archive":"collected")}else{textPanel(badgePanels[i].feedback,"Team digit "+data[i].number+" | Dedicated "+data[i].year)}}
+// Direction, persistent digit collection and guided next objective.
+// No forced camera turns. The small VR guide is attached below the central field of view.
+function locationName(pos){
+ if(pos.z>10.25)return "REWARD ROOM";
+ if(pos.z>6.0)return "ARCHIVE";
+ const index=data.findIndex(d=>pos.z< -1.6&&Math.abs(pos.x-d.center)<4.9);
+ return index<0?"LOBBY":data[index].short+" GALLERY";
+}
+function directionTo(x,z,cam){
+ if(Math.hypot(x-cam.x,z-cam.z)<.3)return "HERE";
+ const v=new T.Vector3(x-cam.x,0,z-cam.z);
+ const q=head.object3D.getWorldQuaternion(new T.Quaternion());v.applyQuaternion(q.invert());
+ const a=Math.atan2(v.x,-v.z)*180/Math.PI;
+ if(Math.abs(a)<32)return "AHEAD";
+ if(Math.abs(a)>142)return "TURN AROUND";
+ return a>0?"LOOK RIGHT":"LOOK LEFT";
+}
+function guidePlan(){
+ const pos=worldPos(head),loc=locationName(pos),pending=data.map((d,i)=>i).filter(i=>!(mask&(1<<i)));
+ const cur=data.findIndex(d=>pos.z< -1.6&&Math.abs(pos.x-d.center)<4.9);
+ if(escaped)return {loc,step:"MISSION COMPLETE",detail:"Your team earned the trophy.",action:"LOBBY",run:()=>travel(0,4)};
+ if(unlocked){
+  if(at(0,7.25,2.8))return {loc,step:"ENTER THE ARCHIVE",detail:directionTo(0,9.10,pos)+" | Green door marker",action:"ESCAPE",run:()=>{travel(0,11.5);celebrate()}};
+  return {loc,step:"ARCHIVE UNLOCKED",detail:"Travel to the open archive.",action:"GO TO EXIT",run:()=>travel(0,7.25)};
+ }
+ if(!pending.length){
+  if(at(-3.15,8.94,3.45))return {loc,step:"FINAL CODE",detail:directionTo(-3.15,8.94,pos)+" | Order digits by year.",action:"KEYPAD",run:()=>info("Use the keypad. Oldest dedication first. Select ENTER.")};
+  return {loc,step:"3 / 3 DIGITS COLLECTED",detail:"Go to the archive keypad.",action:"GO TO KEYPAD",run:()=>travel(-3.15,7.22)};
+ }
+ const i=cur>=0&&pending.includes(cur)?cur:pending[0],d=data[i],active=badgePanels[i].challenge.object3D.visible;
+ if(cur===i&&active&&at(d.center,-5.95,4.15)){
+  return {loc,step:"CHALLENGE "+(i+1)+" | "+d.short,detail:directionTo(d.center,-5.95,pos)+" | "+(i===0?"Swap two photo tiles.":i===1?"Choose the correct answer.":"Listen, then choose the speech."),action:"HELP",run:()=>{info(i===0?"Select one tile, then another to swap. Match the reference.":i===1?"Read the exhibit plaque and choose the president.":"Use PLAY CLUE or READ CLUE, then choose the speech.");if(i===2)playVoice("lincoln")}}
+ }
+ if(cur===i&&at(d.center,-5.95,4.15))return {loc,step:"START CHALLENGE "+(i+1),detail:directionTo(d.center,-5.95,pos)+" | Select START CHALLENGE.",action:"OPEN",run:()=>openChallenge(i)};
+ return {loc,step:"NEXT: GALLERY "+(i+1)+" | "+d.short,detail:"Travel to the challenge station.",action:"TRAVEL",run:()=>travel(d.center,-3.9)};
+}
+function nextObjective(){wakeAudio();guidePlan().run();guideSignature="";refreshGuide(true)}
+function toggleGuide(){guideEnabled=!guideEnabled;if(guideUI)visible(guideUI.g,scene.is("vr-mode")&&guideEnabled);guideSignature="";refreshGuide(true)}
+// Start directory directly in front of the spawn point.
+const directory=group(0,1.83,.62);
+box(0,0,-.08,5.75,2.65,.18,NAVY,directory);
+box(0,1.26,.015,5.75,.10,.08,G,directory);
+label(0,1.02,.035,5.55,.38,"YOUR MISSION  |  START HERE",directory,R,W,26);
+txt(0,.60,.06,5.16,"1. EXPLORE  >  2. COLLECT  >  3. UNLOCK  >  4. ESCAPE",G,directory,42);
+txt(0,.22,.06,5.17,"Visit each gallery. Complete its challenge to collect one digit. Keep the dedication year with every digit.",W,directory,50);
+const lobbyStatus=label(0,-.24,.055,5.22,.36,"0 / 3 DIGITS | Choose a gallery.",directory,N,W,34);
+const directoryButtons=[];
+data.forEach((d,i)=>{
+ const buttonEntry=button((i-1)*1.76,-.77,.06,1.65,.50,"0"+(i+1)+"  "+d.short,()=>travel(d.center,-3.9),directory,i===2?R:N,19);
+ directoryButtons.push(buttonEntry);
+});
+button(-1.35,-1.14,.06,2.50,.30,"GUIDED NEXT",nextObjective,directory,R,23);
+button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory,N,23);
+// Compact in-headset mission card; never moves the viewer or forces a turn.
+const guideRoot=group(0,-.43,-1.42,head);
+plane(0,0,0,1.24,.43,NAVY,guideRoot);
+plane(0,.205,.005,1.24,.022,R,guideRoot);
+const guideLocation=txt(0,.153,.014,1.13,"LOBBY | EXPLORER GUIDE",G,guideRoot,31);
+const guideStep=txt(0,.087,.014,1.14,"NEXT: GALLERY 1",W,guideRoot,27);
+const guideDetail=txt(0,.020,.014,1.12,"Travel to the challenge station.",W,guideRoot,42);
+const hudDigits=[];
+for(let i=0;i<3;i++){
+ const cell=group((i-1)*.383,-.075,.016,guideRoot);plane(0,0,0,.354,.115,N,cell);
+ const title=txt(-.075,.002,.013,.21,data[i].short,W,cell,15);
+ const value=txt(.108,.013,.014,.12,"?",G,cell,2);
+ const date=txt(.108,-.028,.014,.12,String(data[i].year),W,cell,5);
+ hudDigits.push({cell,value,date});
+}
+const guideGo=button(-.309,-.164,.020,.554,.073,"A: NEXT",nextObjective,guideRoot,R,19);
+const guideReplay=button(.301,-.164,.020,.55,.073,"B: REPLAY CLUE",()=>playVoice(lastCue),guideRoot,N,19);
+guideUI={g:guideRoot,loc:guideLocation,step:guideStep,detail:guideDetail,digits:hudDigits,go:guideGo,replay:guideReplay};
+visible(guideRoot,false);
+function refreshGuide(force=false){
+ const plan=guidePlan(),count=[1,2,4].filter(x=>mask&x).length;
+ const signature=[plan.loc,plan.step,plan.detail,plan.action,mask,escaped,guideEnabled,Date.now()<messageUntil?lastMessage:""].join("|");
+ if(!force&&signature===guideSignature)return;guideSignature=signature;
+ $("location-now").textContent=plan.loc;
+ $("objective").textContent=plan.step;
+ $("objective-detail").textContent=plan.detail;
+ $("next-objective").textContent=plan.action;
+ $("stage").textContent=escaped?"COMPLETE":unlocked?"ESCAPE":count===3?"UNLOCK":"EXPLORE & COLLECT";
+ const stages=$("stage-list");if(stages){stages.querySelectorAll("[data-stage]").forEach(e=>{
+  const n=Number(e.dataset.stage),active=escaped?4:unlocked?3:count===3?2:count>0?1:0;
+  e.classList.toggle("active",n===active);e.classList.toggle("done",n<active);
+ })}
+ textPanel(lobbyStatus,count+" / 3 DIGITS | "+(escaped?"Mission complete.":unlocked?"Archive open.":count===3?"Go to the archive keypad.":"Choose a gallery."));
+ directoryButtons.forEach((b,i)=>textPanel(b,(mask&(1<<i)?"DONE: ":"0"+(i+1)+"  ")+data[i].short));
+ set(guideLocation,plan.loc+"  |  "+count+"/3 DIGITS");
+ set(guideStep,plan.step);
+ set(guideDetail,plan.detail);
+ hudDigits.forEach((e,i)=>{set(e.value,mask&(1<<i)?String(data[i].number):"?");e.cell.children[0].setAttribute("material","color",mask&(1<<i)?GREEN:N)});
+ textPanel(guideGo,"A: "+plan.action);
+}
+// Make orientation shortcuts available on the Meta Touch controllers.
+right.addEventListener("abuttondown",nextObjective);
+right.addEventListener("bbuttondown",()=>playVoice(lastCue));
+left.addEventListener("xbuttondown",toggleGuide);
+left.addEventListener("ybuttondown",()=>chooseVoice(narrator+1,true));
+
 // Shared anonymous avatars. Network data is limited to positions, orientation, wave and progress.
 const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
 function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
@@ -563,6 +681,7 @@ function tick(time,dt){
  if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
   for(const item of nearControls){const near=at(item.d.center,-5.95,4.15);if(item.wasNear!==near){item.wasNear=near;textPanel(item.instruction,near?"Ready. Select START CHALLENGE.":"Approach the blue floor marker.")}const active=near&&badgePanels[data.indexOf(item.d)].kiosk.object3D.visible;if(item.start.object3D.visible!==active)visible(item.start,active)}
   if(unlocked&&cam.z>10.3&&Math.abs(cam.x)<4.5)celebrate();
+  refreshGuide();
  }
 }
 AFRAME.registerComponent("heritage-loop",{tick});
@@ -575,6 +694,9 @@ function start(){
 $("start").onclick=start;
 $("vr").onclick=async()=>{start();try{await scene.enterVR()}catch(e){info("Could not start VR. Open this link in Meta Quest Browser.");console.warn(e)}};
 $("music").onclick=musicToggle;
+$("next-objective").onclick=nextObjective;
+$("home").onclick=()=>travel(0,4);
+$("replay-clue").onclick=()=>playVoice(lastCue);
 $("test-audio").onclick=testSound;
 $("test-audio-small").onclick=testSound;
 $("narrator").onchange=e=>chooseVoice(e.target.value,true);
@@ -584,13 +706,14 @@ initVoicePool();
 $("reconnect").onclick=()=>roomNet&&roomNet.retry();
 $("newroom").onclick=()=>{const room=prompt("Enter a new shared room name (letters and numbers).");if(room&&/^[a-z0-9-]{3,40}$/i.test(room)){const u=new URL(location.href);u.searchParams.set("room",room.toLowerCase());location.href=u.toString()}};
 $("copy").onclick=()=>{const u=new URL(location.href);if(roomNet)u.searchParams.set("room",roomNet.room);navigator.clipboard?.writeText(u.toString()).then(()=>info("Room link copied.")).catch(()=>info("Copy this page address from the browser."))};
-scene.addEventListener("enter-vr",()=>{start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false)});
-scene.addEventListener("exit-vr",()=>{document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true)});
+scene.addEventListener("enter-vr",()=>{start();document.body.classList.add("in-vr");$("mouse").setAttribute("raycaster","enabled",false);visible(guideRoot,guideEnabled);refreshGuide(true)});
+scene.addEventListener("exit-vr",()=>{document.body.classList.remove("in-vr");$("mouse").setAttribute("raycaster","enabled",true);visible(guideRoot,false);refreshGuide(true)});
 if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{$("vr").hidden=!ok;$("vr2").hidden=!ok}).catch(()=>{});
 $("vr2").onclick=()=>$("vr").click();
-window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[[0,4],[-10,-3.9],[0,-3.9],[10,-3.9],[0,7.25]];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
+window.addEventListener("keydown",e=>{if(scene.is("vr-mode")||e.repeat||["INPUT","TEXTAREA"].includes(e.target.tagName))return;const targets=[[0,4],[-10,-3.9],[0,-3.9],[10,-3.9],[0,7.25]];if(/^[1-5]$/.test(e.key))travel(...targets[Number(e.key)-1]);if(e.key.toLowerCase()==="m")musicToggle();if(e.key.toLowerCase()==="n")nextObjective();if(e.key.toLowerCase()==="h")playVoice(lastCue);if(e.key.toLowerCase()==="w"){waveUntil=Date.now()+2500;if(roomNet)roomNet.broadcast()}});
 badgePanels.forEach(b=>visible(b.challenge,false));
 nearControls.forEach(b=>visible(b.start,false));
 progress();
 networkStatus("Ready to join",1,0,"");
+refreshGuide(true);
 })();
