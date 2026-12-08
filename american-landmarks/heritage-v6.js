@@ -346,12 +346,13 @@ for(let i=0;i<4;i++){const a=i*Math.PI/2;let x=Math.sin(a)*4.9,z=Math.cos(a)*4.9
 box(0,-.14,9.0,14,.25,5.8,I);wall(-5.2,2.3,9.15,7.0,4.6,.35,NAVY);wall(5.2,2.3,9.15,7.0,4.6,.35,NAVY);wall(0,3.8,9.15,3.45,1.8,.35,NAVY);
 box(0,4.48,9.1,17.5,.17,.46,G);
 const mission=group(0,3.67,8.89,world,"0 180 0");label(0,0,.02,4.9,.48,"THE NATIONAL ARCHIVE",mission,NAVY,W,23);
+const brandStand=group(3.9,2.0,5.3,world,"0 -135 0");box(0,-.97,0,.16,1.76,.16,G,brandStand);box(0,-1.89,0,.66,.16,.48,NAVY,brandStand);box(0,0,0,1.45,1.45,.12,NAVY,brandStand);const brandTex=new T.TextureLoader().load("assets/cevaz-la-limpia.png");brandTex.colorSpace=T.SRGBColorSpace;const brandImage=imagePlane(0,0,.075,1.37,1.37,brandTex,brandStand);brandImage.getObject3D("mesh").material.transparent=true;label(0,-.92,.075,1.65,.29,"CEVAZ LA LIMPIA",brandStand,NAVY,W,16);
 const welcome=group(-5.60,2.0,8.88,world,"0 180 0");welcome.setAttribute("scale",".71 .71 .71");
 label(0,0,0,5.4,2.5,"EXPLORE 3 LANDMARKS\nCollect 3 digits.\nOrder by year. Unlock the archive.",welcome,N,W,27);
 label(0,1.56,.03,5.3,.40,"CEVAZ LA LIMPIA | AMERICAN SPACES",welcome,NAVY,G,29);
 const team=group(5.25,2.12,8.85,world,"0 180 0");team.setAttribute("scale",".82 .82 .82");
 label(0,0,0,5.2,2.45,"",team,NAVY);label(0,1.0,.04,4.8,.30,"TEAM STATUS",team,NAVY,G,17);
-const teamPanel=label(0,.58,.055,4.8,.45,"Connecting...",team,N);
+const teamPanel=label(0,.58,.055,4.8,.45,"Joining room...",team,N);
 const digitPanel=label(0,-.02,.055,4.8,.5,"LIBERTY  ?    WASHINGTON  ?    LINCOLN  ?",team,NAVY,W,46);
 const teamHint=label(0,-.58,.055,4.7,.55,"Talk to your teammates in English.",team,NAVY,W,36);
 const mus=button(-1.5,-1.04,.06,1.5,.35,"MUSIC ON",musicToggle,team,N,16);musicButtons.push(mus);
@@ -733,7 +734,7 @@ data.forEach((d,i)=>{
 button(-1.35,-1.14,.06,2.50,.30,"GUIDED NEXT",nextObjective,directory,R,23);
 button(1.35,-1.14,.06,2.50,.30,"ARCHIVE KEYPAD",()=>travel(-3.15,7.22),directory,N,23);
 // Compact in-headset mission card; never moves the viewer or forces a turn.
-const guideRoot=group(0,0,0,world);guideRoot.id="wrist-guide";guideRoot.setAttribute("scale","0.68 0.68 0.68");
+const guideRoot=group(0,0,0,world);guideRoot.id="wrist-guide";guideRoot.setAttribute("scale","0.55 0.55 0.55");
 // Wrist panel: a single flat canvas, separate large controls. No 3D labels cross.
 const wristCanvas=document.createElement("canvas");wristCanvas.width=1024;wristCanvas.height=704;
 const wristTexture=new T.CanvasTexture(wristCanvas);wristTexture.colorSpace=T.SRGBColorSpace;wristTexture.minFilter=T.LinearFilter;wristTexture.generateMipmaps=false;
@@ -807,11 +808,11 @@ function xrSession(){return scene.renderer?.xr?.getSession?.()||null}
 function hasController(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand&&!s.hand)}
 function hasHand(hand){return [...(xrSession()?.inputSources||[])].some(s=>s.handedness===hand&&!!s.hand)}
 function wristUpdate(cam){
- const pos=hasHand("left")&&handInputs.left.valid?handInputs.left.wrist:worldPos(left),dist=cam.distanceTo(pos),forward=new T.Vector3(0,0,-1).applyQuaternion(head.object3D.getWorldQuaternion(new T.Quaternion()));
+ const wristSide=hasController("left")||hasHand("left")?"left":"right";const pos=hasHand(wristSide)&&handInputs[wristSide].valid?handInputs[wristSide].wrist:worldPos(wristSide==="left"?left:right),dist=cam.distanceTo(pos),forward=new T.Vector3(0,0,-1).applyQuaternion(head.object3D.getWorldQuaternion(new T.Quaternion()));
  const delta=pos.clone().sub(cam),raised=pos.y>=cam.y-.48&&pos.y<cam.y+.30&&dist>.22&&dist<1.02&&delta.dot(forward)>.10;
- const should=!!xrSession()&&(hasController("left")||hasHand("left"))&&(raised||wristForcedUntil>Date.now());
+ const should=!!xrSession()&&(hasController(wristSide)||hasHand(wristSide))&&(raised||wristForcedUntil>Date.now());
  if(guideRoot.object3D.visible!==should)visible(guideRoot,should);
- if(should){const dest=pos.clone();dest.y+=.19;const away=dest.clone().sub(cam);if(away.length()<.60)dest.copy(cam.clone().add(away.normalize().multiplyScalar(.60)));guideRoot.object3D.position.lerp(dest,.35);guideRoot.object3D.lookAt(cam)}
+ if(should){const dest=pos.clone();dest.y+=.19;const away=dest.clone().sub(cam);if(away.length()<.70)dest.copy(cam.clone().add(away.normalize().multiplyScalar(.70)));guideRoot.object3D.position.lerp(dest,.35);guideRoot.object3D.lookAt(cam)}
 }
 // Short gold token flight from the completed exhibit to the wrist.
 const rewardFX=group(0,0,0);const rewardDisk=cyl(0,0,0,.19,.07,G,rewardFX,.19,24,"90 0 0");
@@ -830,7 +831,7 @@ const trophyTarget=box(0,1.30,13.8,1.4,1.7,1.4,G);
 trophyTarget.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});
 trophyTarget.setAttribute("data-interactive","true");trophyTarget.setAttribute("data-trophy","true");trophyTarget.classList.add("hit");visible(trophyTarget,false);
 const tossHit=box(0,.48,0,1.35,1.55,1.35,G,trophyHand);tossHit.setAttribute("material",{transparent:true,opacity:.001,depthWrite:false});tossHit.setAttribute("data-interactive","true");tossHit.setAttribute("data-trophy","true");visible(trophyHand,false);
-const holdSign=group(0,2.28,13.1);label(0,0,0,3.25,.45,"HOLD • PASS • CATCH",holdSign,NAVY,W,22);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
+const holdSign=group(2.62,1.18,13.12);label(0,0,0,2.05,.46,"GRAB • CARRY • PASS",holdSign,NAVY,W,18);holdSign.setAttribute("rotation","0 180 0");visible(holdSign,false);
 let trophyState=null,trophySeq=0,prevHand=null,throwVelocity=new T.Vector3();
 function trophyPacket(){return trophyState?{...trophyState,p:[...trophyState.p],v:[...trophyState.v]}:null}
 function validTrophy(t){return t&&typeof t.author==="string"&&t.author.length<=20&&Number.isSafeInteger(t.rev)&&t.rev>=0&&Number.isSafeInteger(t.seq)&&t.seq>=0&&["held","flight","rest"].includes(t.mode)&&Array.isArray(t.p)&&t.p.length===3&&t.p.every(Number.isFinite)&&Math.abs(t.p[0])<=22&&t.p[1]>=0&&t.p[1]<=4.3&&t.p[2]>=-22&&t.p[2]<=22&&Array.isArray(t.v)&&t.v.length===3&&t.v.every(x=>Number.isFinite(x)&&Math.abs(x)<=8)}
@@ -845,13 +846,13 @@ function grabTrophy(controller){
  const pos=worldPos(controller);if(!trophyState&&(pos.z<10.0||Math.abs(pos.x)>4.6))return;if(trophyState&&new T.Vector3(...trophyState.p).distanceTo(pos)>5.5)return;
  trophyHold=controller;prevHand=null;throwVelocity.set(0,0,0);trophySeq=0;
  trophyState={rev:(trophyState?.rev||0)+1,author:puzzleAuthor,seq:0,mode:"held",p:[pos.x,Math.max(.05,Math.min(3.7,pos.y)),pos.z],v:[0,0,0]};
- visible(trophyHand,true);visible(trophyTarget,false);buzz(controller,.55,140);sfx("good");info("Hold the trophy. Release to pass.");if(roomNet)roomNet.broadcast()
+ visible(trophyHand,true);visible(trophyTarget,false);telemetry("trophy_pickup");buzz(controller,.55,140);sfx("good");info("Hold the trophy. Release to pass.");if(roomNet)roomNet.broadcast()
 }
 function releaseTrophy(cancel=false){
  if(!trophyHold)return;carriedByDesktop=false;const controller=trophyHold;trophyHold=null;prevHand=null;suppressClickUntil=performance.now()+220;
  if(!trophyState||trophyState.author!==puzzleAuthor)return;
  const v=cancel?new T.Vector3():throwVelocity.clone();if(v.length()>5.2)v.setLength(5.2);
- trophyState.mode="flight";trophyState.v=v.toArray();trophyState.seq=++trophySeq;buzz(controller,.2,55);if(roomNet)roomNet.broadcast()
+ trophyState.mode="flight";trophyState.v=v.toArray();trophyState.seq=++trophySeq;telemetry("trophy_drop");buzz(controller,.2,55);if(roomNet)roomNet.broadcast()
 }
 function updateTrophy(dt){
  if(!trophyState)return;
@@ -874,7 +875,7 @@ function updateTrophy(dt){
  trophyHand.object3D.position.lerp(new T.Vector3(...trophyState.p),trophyHold?1:.38);
 }
 for(const controller of [left,right]){
- controller.addEventListener("triggerdown",()=>{if(!xrSession())return;const hit=getHit(controller);if(!hit)return;wakeAudio();
+ controller.addEventListener("triggerdown",()=>{if(!xrSession()||!hasController(controller===left?"left":"right"))return;const hit=getHit(controller);if(!hit)return;wakeAudio();
   if(hit.hasAttribute("data-tile"))grabTile(controller,Number(hit.getAttribute("data-tile")));
   else if(hit===trophyTarget||hit===tossHit)grabTrophy(controller)
  });
@@ -962,7 +963,7 @@ function desktopTrophy(){
  grabTrophy(head);if(trophyHold===head){carriedByDesktop=true;info("Carrying trophy. Select DROP to release.")}
 }
 click(trophyTarget,()=>{if(!xrSession()||gazeMode)desktopTrophy()});click(tossHit,()=>{if(!xrSession()||gazeMode)desktopTrophy()});
-const dropBtn=button(0,-.761,.025,1.00,.12,"DROP TROPHY",()=>{if(trophyHold)releaseTrophy(true)},guideRoot,R,16);
+const dropBtn=button(0,-.761,.025,1.00,.12,"DROP TROPHY",()=>{if(trophyHold)releaseTrophy(true)},guideRoot,R,16);visible(dropBtn,false);
 $("drop-trophy").onclick=()=>{if(trophyHold)releaseTrophy(true);else desktopTrophy()};
 
 // Thumbstick walking and comfortable snap turns. The head never bobs or auto-turns.
@@ -1008,7 +1009,7 @@ function updateMotion(time,dt){
  const moving=moveWorld(desired.x*speed*seconds,desired.z*speed*seconds,seconds);moveMode=moving?(run?2:1):0;
  if(moveMode){movePhase+=seconds*(run?8.5:5.0);if(time-stepClock>(run?340:540)){stepClock=time;if(!narrationActive)tone(run?105:84,.10,0,.020,"triangle")}}
 }
-const accessBoard=group(-4.75,1.62,6.15,world,"0 90 0");box(0,0,-.06,3.48,1.62,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
+const accessBoard=group(-5.35,1.62,5.20,world,"0 90 0");box(0,-.41,-.06,3.48,2.40,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
 const comfortBtn=button(0,.08,.04,3.25,.37,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
 function localVoiceStatus(message,enabled,muted,connections,hasMic){
  const e=$("voice-status");if(e)e.textContent=message+" | "+connections+" voice peers";const i=$("voice-status-intro");if(i)i.textContent=message+" | "+connections+" voice peers";const eb=$("enable-voice");if(eb)eb.textContent=!hasMic?"Enable microphone":muted?"Unmute microphone":"Mute microphone";
@@ -1020,6 +1021,8 @@ function toggleVoice(){connectRoom();if(roomNet){roomNet.toggleMute();guideSigna
 function stopVoice(){roomNet?.disableVoice();info("Voice chat off. Use MIC ON to reconnect.")}
 const voiceWorldBtn=button(-.80,-.39,.04,1.47,.38,"ENABLE VOICE",toggleVoice,accessBoard,R,16);voiceControls.push(voiceWorldBtn);
 const voiceOffBtn=button(.80,-.39,.04,1.47,.38,"VOICE OFF",stopVoice,accessBoard,N,16);
+const listenOnlyBtn=button(0,-.89,.04,3.14,.35,"LISTEN TO TEAM",()=>roomNet?.listen(),accessBoard,N,19);
+const gazeBtn=button(0,-1.32,.04,3.14,.35,"GAZE SELECT: OFF",()=>{gazeMode=!gazeMode;$("gaze-mode").checked=gazeMode;textPanel(gazeBtn,gazeMode?"GAZE SELECT: ON":"GAZE SELECT: OFF")},accessBoard,N,20);
 const wristMic=button(-.255,-.481,.025,.48,.12,"MIC ON",toggleVoice,guideRoot,N,12);voiceControls.push(wristMic);
 button(.255,-.481,.025,.48,.12,"VOICE OFF",stopVoice,guideRoot,R,12);
 const wristComfort=button(0,-.621,.025,1.00,.12,"WALK + TELEPORT",comfortToggle,guideRoot,N,16);
@@ -1049,7 +1052,8 @@ function makeAvatar(n,initial){
  if(n===6){box(0,.012,-.146,.21,.045,.018,NAVY,skull);box(0,.012,-.157,.018,.019,.012,G,skull)}
 
  for(let hand of hands){ball(0,0,0,.076,profile.skin,hand,".82 1.1 1");box(0,0,.055,.12,.11,.075,color,hand);ball(.06,-.015,-.015,.029,profile.skin,hand)}
- const tag=label(0,.32,0,.86,.19,profile.name.toUpperCase()+" · "+n,g,N,W,16);const name=tag;const state={g,body,skull,hands,name,legs,target:initial,wave:0,phase:0,voice:false,muted:false};avatarMap.set(n,state);
+ const arms=[-1,1].map(side=>{const upper=group(0,0,0,g),fore=group(0,0,0,g);cyl(0,0,0,.072,1,color,upper,.078,10);cyl(0,0,0,.060,1,color,fore,.067,10);return {upper,fore,side}});
+ const tag=label(0,.32,0,.86,.19,profile.name.toUpperCase()+" · "+n,g,N,W,16);const name=tag;const state={g,body,skull,hands,name,legs,arms,target:initial,wave:0,phase:0,voice:false,muted:false};avatarMap.set(n,state);
  g.object3D.position.fromArray(initial.h);skull.object3D.rotation.y=initial.yaw;body.object3D.rotation.y=initial.yaw;
  for(let i=0;i<2;i++)hands[i].object3D.position.fromArray((i===0?initial.l:initial.r).map((x,j)=>x-initial.h[j]));
  return state;
@@ -1075,13 +1079,14 @@ function updateTimers(){for(let i=0;i<3;i++){const b=badgePanels[i],done=!!(mask
 function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 function tick(time,dt){
  updateHands(time);updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
- wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);
+ wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);if(dropBtn.object3D.visible!==!!trophyHold)visible(dropBtn,!!trophyHold);
  for(const a of avatarMap.values()){
   const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);root.position.lerp(tar,alpha);a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
   a.hands.forEach((hand,i)=>{let t=new T.Vector3(...(i===0?q.l:q.r)).sub(root.position);
    if(i===1&&a.wave>Date.now()){t.x+=.13*Math.sin(time*.012);t.y+=.35}
    hand.object3D.position.lerp(t,alpha);
   });
+  const yaxis=new T.Vector3(0,1,0);a.arms.forEach((arm,i)=>{const shoulder=new T.Vector3(arm.side*.225,-.24,0).applyAxisAngle(yaxis,q.yaw),hand=a.hands[i].object3D.position.clone(),elbow=shoulder.clone().lerp(hand,.52);elbow.y-=.13;function limb(node,p1,p2){const d=p2.clone().sub(p1),len=d.length();node.object3D.position.copy(p1).lerp(p2,.5);node.object3D.scale.set(1,Math.max(.03,len),1);if(len>.001)node.object3D.quaternion.setFromUnitVectors(yaxis,d.normalize())}limb(arm.upper,shoulder,elbow);limb(arm.fore,elbow,hand)});
   const target=new T.Vector3(cam.x,root.position.y+.32,cam.z);a.name.object3D.lookAt(target);
   // A soft bob only for the floating torso; never rotate the viewer.
   const mode=q.mode||0;a.phase+=(dt||16)/1000*(mode===2?10:5.2);const amp=mode===2?.85:mode===1?.48:0;
@@ -1107,7 +1112,7 @@ function connectRoom(){if(roomNet)return;
  if(window.startMuseumRoom)roomNet=window.startMuseumRoom({pose,validPose,mask:()=>mask,wave:()=>waveUntil,puzzle:localPuzzle,trophy:trophyPacket,receive,remove,status:networkStatus,voiceStatus:localVoiceStatus,event:telemetry});
  else networkStatus("Network library unavailable | reload",0,0,"");
 }
-$("start").onclick=start;$("retry-room").onclick=()=>roomNet?roomNet.retry():connectRoom();$("gaze-mode").onchange=e=>{gazeMode=e.target.checked};
+$("start").onclick=start;$("retry-room").onclick=()=>roomNet?roomNet.retry():connectRoom();$("listen-team").onclick=()=>{connectRoom();roomNet?.listen()};$("download-logs").onclick=()=>window.HeritageTelemetry?.download();setInterval(()=>{if(roomReady)telemetry("heartbeat")},30000);$("gaze-mode").onchange=e=>{gazeMode=e.target.checked};
 let enteringVR=false;
 function enterImmersive(){
  if(enteringVR||xrSession()||(!roomReady&&!qaMode))return;
