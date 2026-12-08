@@ -1,14 +1,13 @@
-name: Heritage Quest V7 integration
+name: Heritage Quest entry-point compatibility
+# The legacy V7 scripts are archived. The active build is tested by heritage-v71-qa.yml.
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/heritage-v7-qa.yml'
-      - 'american-landmarks/heritage-v7.js'
-      - 'american-landmarks/room-v7.js'
+      - 'american-landmarks/index.html'
       - 'american-landmarks/v7.html'
-      - 'american-landmarks/qa-*-v7.cjs'
-      - 'american-landmarks/qa-v7.cjs'
+      - 'american-landmarks/v7.1.html'
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,24 +15,17 @@ concurrency:
   group: heritage-v7-qa
   cancel-in-progress: true
 jobs:
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [qa-v7.cjs, qa-network-v7.cjs, qa-relay-v7.cjs]
+  aliases:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-save --no-package-lock playwright-core@1.51.1
-      - name: Verify V7
+      - name: Verify all public entry points use the tested V7.1 build
         run: |
-          python3 -m http.server 8091 --bind 127.0.0.1 >/tmp/heritage-v7.log 2>&1 &
-          trap 'kill $! 2>/dev/null || true' EXIT
-          node american-landmarks/${{ matrix.test }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: heritage-v7-${{ matrix.test }}
-          path: /tmp/heritage-v7-*.png
-          if-no-files-found: ignore
+          cmp american-landmarks/index.html american-landmarks/v7.1.html
+          cmp american-landmarks/v7.html american-landmarks/v7.1.html
+          grep -F 'room-v7.1.js?v=7.1.0' american-landmarks/index.html
+          grep -F 'heritage-v7.1.js?v=7.1.0' american-landmarks/index.html
+          node --check american-landmarks/room-v7.1.js
+          node --check american-landmarks/heritage-v7.1.js
+          node --check american-landmarks/network-config.js
+          echo 'PASS: the main and legacy V7 URLs resolve to the identical active release.'
