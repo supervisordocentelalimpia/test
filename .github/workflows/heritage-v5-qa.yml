@@ -1,0 +1,33 @@
+name: Heritage Quest V5 browser acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/heritage-v5-qa.yml'
+      - 'american-landmarks/heritage-v5.js'
+      - 'american-landmarks/qa-v5.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: heritage-v5-qa
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright-core@1.51.1
+      - name: Test actual WebGL and game logic
+        run: |
+          python3 -m http.server 8091 --bind 127.0.0.1 >/tmp/heritage-v5.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          node american-landmarks/qa-v5.cjs
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: heritage-v5-desktop-check
+          path: /tmp/heritage-v5-*.png
+          if-no-files-found: ignore
