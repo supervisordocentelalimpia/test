@@ -145,17 +145,27 @@ const mus=button(-1.5,-1.04,.06,1.5,.35,"MUSIC ON",musicToggle,team,N,16);musicB
 button(0,-1.04,.06,1.35,.35,"WAVE",()=>{waveUntil=Date.now()+2500;info("You waved to your team.");if(roomNet)roomNet.broadcast()},team,R,16);
 button(1.5,-1.04,.06,1.5,.35,"RECONNECT",()=>roomNet&&roomNet.retry(),team,N,16);
 for(let x of [-10,0,10]){pad(x,3.8,"GALLERY");pad(x,-3.7,"EXHIBIT");}
-pad(0,5.8,"LOBBY");pad(0,7.25,"ARCHIVE",R);
+pad(0,5.8,"LOBBY");pad(0,7.25,"ARCHIVE",R);pad(-3.15,7.22,"KEYPAD",R);
 nav(0,1.05,7.9,world,true);
 // Flags and star details: original geometric artwork, not official seals.
 function star(x,y,z,size,color,par){
  const sh=new T.Shape();for(let j=0;j<10;j++){let a=Math.PI/2+j*Math.PI/5,r=j%2?size*.42:size;let u=Math.cos(a)*r,v=Math.sin(a)*r;j?sh.lineTo(u,v):sh.moveTo(u,v)}sh.closePath();
  const e=group(x,y,z,par);const mesh=new T.Mesh(new T.ShapeGeometry(sh),new T.MeshBasicMaterial({color,side:T.DoubleSide}));e.setObject3D("mesh",mesh);return e
 }
+let flagTexture=null;
 function flag(x,y,z,par=world,rot="0 0 0"){
- const g=group(x,y,z,par,rot);for(let i=0;i<13;i++)plane(0,.5-i/12,0,1.9,1/13,i%2?W:R,g);
- plane(-.55,.25,.013,.8,.59,N,g);for(let row=0;row<9;row++)for(let col=0;col<(row%2?5:6);col++)star(-.89+col*.132+(row%2?.066:0),.50-row*.062,.023,.024,W,g);
- return g
+ if(!flagTexture){
+  const c=document.createElement("canvas");c.width=570;c.height=300;const ctx=c.getContext("2d");
+  for(let i=0;i<13;i++){ctx.fillStyle=i%2?W:R;ctx.fillRect(0,i*300/13,570,Math.ceil(300/13))}
+  const uw=570*.4,uh=300*7/13;ctx.fillStyle=N;ctx.fillRect(0,0,uw,uh);
+  ctx.fillStyle=W;
+  for(let row=0;row<9;row++)for(let col=0;col<(row%2?5:6);col++){
+   const xx=uw*(col+(.5+(row%2?.5:0)))/6,yy=uh*(row+.5)/9;
+   ctx.beginPath();for(let j=0;j<10;j++){const a=-Math.PI/2+j*Math.PI/5,r=j%2?3.5:7.4;const px=xx+Math.cos(a)*r,py=yy+Math.sin(a)*r;j?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.closePath();ctx.fill();
+  }
+  flagTexture=new T.CanvasTexture(c);flagTexture.colorSpace=T.SRGBColorSpace;flagTexture.minFilter=T.LinearFilter;
+ }
+ const g=group(x,y,z,par,rot);box(0,0,-.03,1.98,1.08,.06,G,g);imagePlane(0,0,.015,1.9,1,flagTexture,g);return g;
 }
 flag(-12.3,2.9,8.94,world,"0 180 0");flag(12.3,2.9,8.94,world,"0 180 0");
 // Photo textures: load public-domain/CC photographs anonymously. A local vector fallback
@@ -312,7 +322,7 @@ visible(exitPad,false);
 let escapeGate=null;
 function drawCode(){textPanel(display,[0,1,2].map(i=>code[i]||"_").join("   "))}
 function key(v){
- if(!at(3.15,8.94,5.0)){info("Travel to the archive keypad first.");return}
+ if(!at(-3.15,8.94,5.0)){info("Travel to the archive keypad first.");return}
  if(unlocked){textPanel(keyNote,"OPEN | Enter the reward room.");return}
  if(v==="CLEAR"){code="";drawCode();return}
  if(v==="ENTER"){
