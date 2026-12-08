@@ -25,10 +25,14 @@ function set(t,value){t.setAttribute("value",value)}
 function label(x,y,z,w,h,value,par=world,bg=NAVY,fg=W,wrap=32){
  const g=group(x,y,z,par);plane(0,0,0,w,h,bg,g);g.label=txt(0,0,.018,w*.92,value,fg,g,wrap);return g
 }
-function visible(e,v){e.setAttribute("visible",!!v);e.object3D.visible=!!v}
+function visible(e,v){
+ e.setAttribute("visible",!!v);e.object3D.visible=!!v;
+ // Remove hidden hit targets from every raycaster, including descendants.
+ for(const node of [e,...e.querySelectorAll("[data-interactive]")]){if(node.hasAttribute("data-interactive")){let ok=true;for(let a=node.object3D;a;a=a.parent)if(!a.visible){ok=false;break}node.classList.toggle("hit",ok)}}
+}
 function click(e,fn){
- e.classList.add("hit");let last=0;
- e.addEventListener("click",ev=>{const now=performance.now();if(now-last<180)return;last=now;if(!e.object3D.visible)return;wakeAudio();fn(ev)});
+ e.setAttribute("data-interactive","true");e.classList.add("hit");let last=0;
+ e.addEventListener("click",ev=>{const now=performance.now();if(now-last<180)return;last=now;for(let obj=e.object3D;obj;obj=obj.parent){if(!obj.visible)return}wakeAudio();fn(ev)});
  return e;
 }
 function button(x,y,z,w,h,value,fn,par=world,bg=B,wrap=22){
@@ -75,7 +79,7 @@ const data=[
  {name:"Statue of Liberty",short:"LIBERTY",center:-10,year:1886,number:7,theme:"#273591",wall:"#294679",
   fact:"A gift from France. Dedicated in New York Harbor in 1886.",clue:"Look at the torch, the crown, and the tablet. Rebuild the photograph to earn your digit.",
   credit:"Photo: National Park Service | Public domain",
-  photo:"https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Statueofliberty_nps.jpg/500px-Statueofliberty_nps.jpg",
+  photo:"https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Statueofliberty_nps.jpg/500px-Statueofliberty_nps.jpg",
   original:"https://upload.wikimedia.org/wikipedia/commons/c/ce/Statueofliberty_nps.jpg",ratio:1900/2848,
   source:"https://commons.wikimedia.org/wiki/File:Statueofliberty_nps.jpg"},
  {name:"Washington Monument",short:"WASHINGTON",center:0,year:1885,number:4,theme:"#10059f",wall:"#263465",
@@ -88,7 +92,7 @@ const data=[
   fact:"Dedicated in 1922. The memorial honors Abraham Lincoln, the 16th president.",
   clue:"In 1963, Martin Luther King Jr. gave his historic I Have a Dream speech at the Lincoln Memorial.",
   credit:"Photo: Miguel Hermoso Cuesta | CC BY-SA 4.0",
-  photo:"https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Exterior_Lincoln_Memorial_01.jpg/960px-Exterior_Lincoln_Memorial_01.jpg",ratio:4/3,
+  photo:"https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Exterior_Lincoln_Memorial_01.jpg/960px-Exterior_Lincoln_Memorial_01.jpg",original:"https://upload.wikimedia.org/wikipedia/commons/7/7b/Exterior_Lincoln_Memorial_01.jpg",ratio:4/3,
   source:"https://commons.wikimedia.org/wiki/File:Exterior_Lincoln_Memorial_01.jpg"}
 ];
 const stops=[];
@@ -150,7 +154,7 @@ function star(x,y,z,size,color,par){
 }
 function flag(x,y,z,par=world,rot="0 0 0"){
  const g=group(x,y,z,par,rot);for(let i=0;i<13;i++)plane(0,.5-i/12,0,1.9,1/13,i%2?W:R,g);
- plane(-.55,.25,.013,.8,.59,N,g);for(let row=0;row<5;row++)for(let col=0;col<6;col++)star(-.87+col*.125,.47-row*.108,.023,.032,W,g);
+ plane(-.55,.25,.013,.8,.59,N,g);for(let row=0;row<9;row++)for(let col=0;col<(row%2?5:6);col++)star(-.89+col*.132+(row%2?.066:0),.50-row*.062,.023,.024,W,g);
  return g
 }
 flag(-12.3,2.9,8.94,world,"0 180 0");flag(12.3,2.9,8.94,world,"0 180 0");
@@ -320,7 +324,7 @@ function key(v){
  if(code.length<3){code+=v;drawCode()}
 }
 ["1","2","3","4","5","6","7","8","9","CLEAR","0","ENTER"].forEach((v,i)=>button((i%3-1)*.72,.46-Math.floor(i/3)*.39,.06,.66,.34,v,()=>key(v),k,v==="ENTER"?R:N,v.length>2?12:9));
-escapeGate=button(0,-.25,.23,2.1,.36,"ENTER ARCHIVE",()=>{if(unlocked){travel(0,11.5);celebrate()}else info("Unlock the archive first.")},doorframe,G,18);
+escapeGate=button(0,1.15,.23,2.1,.36,"ENTER ARCHIVE",()=>{if(unlocked){travel(0,11.5);celebrate()}else info("Unlock the archive first.")},doorframe,GREEN,18);
 visible(escapeGate,false);
 const vault=group(0,0,0);box(0,-.14,12.25,9.5,.26,6.15,I,vault);box(0,4.15,12.25,9.5,.16,6.15,NAVY,vault);
 box(-4.75,2.0,12.25,.2,4,6.15,"#273591",vault);box(4.75,2,12.25,.2,4,6.15,"#273591",vault);box(0,2,15.32,9.5,4,.2,NAVY,vault);
@@ -335,7 +339,7 @@ txt(0,-.87,.035,5.6,"You restored the exhibits, unlocked the archive, and escape
 const stars=group(0,0,13.5,vault);
 for(let i=0;i<12;i++){const a=i*Math.PI/6;const st=star(Math.cos(a)*1.45,1.8+(i%3)*.28,Math.sin(a)*.80,.115,i%2?G:W,stars);st.setAttribute("animation",{property:"position",dir:"alternate",loop:true,to:p(Math.cos(a)*1.45,2.15+(i%3)*.28,Math.sin(a)*.80),dur:950+i*53,easing:"easeInOutSine"})}
 visible(stars,false);
-button(0,1.05,15.11,2.4,.40,"RETURN TO LOBBY",()=>travel(0,4),group(0,0,0,vault,"0 0 0"),R,24).setAttribute("rotation","0 180 0");
+const returnStand=group(0,1.05,15.11,vault,"0 180 0");button(0,0,0,2.4,.40,"RETURN TO LOBBY",()=>travel(0,4),returnStand,R,24);
 function celebrate(){if(!unlocked)return;if(!escaped){escaped=true;visible(stars,true);sfx("win");info("MISSION COMPLETE! You escaped the museum!");if("speechSynthesis" in window){try{const v=speechSynthesis.getVoices().find(x=>x.lang.toLowerCase()==="en-us");if(v&&voiceOn){const u=new SpeechSynthesisUtterance("Congratulations, explorers! Mission complete.");u.voice=v;u.lang="en-US";speechSynthesis.speak(u)}}catch(e){}}}}
 function progress(){for(let i=0;i<3;i++){
  const b=badgePanels[i],solved=!!(mask&(1<<i));
@@ -390,7 +394,7 @@ function tick(time,dt){
   a.body.object3D.position.y=.018*Math.sin(time*.003+a.target.h[0]);
  }
  if(Math.floor(time/250)!==Math.floor((time-(dt||16))/250)){
-  for(const item of nearControls){const near=at(item.d.center,-5.95,4.15);textPanel(item.instruction,near?"Ready. Select START CHALLENGE.":"Approach the blue floor marker.");visible(item.start,near)}
+  for(const item of nearControls){const near=at(item.d.center,-5.95,4.15);textPanel(item.instruction,near?"Ready. Select START CHALLENGE.":"Approach the blue floor marker.");visible(item.start,near&&badgePanels[data.indexOf(item.d)].kiosk.object3D.visible)}
   if(unlocked&&cam.z>10.3&&Math.abs(cam.x)<4.5)celebrate();
  }
 }
