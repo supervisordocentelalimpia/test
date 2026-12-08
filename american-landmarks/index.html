@@ -1,55 +1,32 @@
-<!doctype html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>American Landmarks | CEVAZ La Limpia</title><script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script><script src="clue.js"></script><style>body{margin:0;background:#10059f;color:white;font:16px system-ui}#hud{position:fixed;top:12px;left:12px;z-index:5;background:#10059fee;border-left:6px solid #d40032;padding:12px;max-width:370px;pointer-events:none}#hud p{margin:4px 0;font-size:13px}#controls{position:fixed;bottom:16px;left:16px;z-index:5}button{background:#d40032;color:white;border:0;border-radius:5px;padding:12px;font:bold 16px system-ui;margin-right:6px}body.vr #hud,body.vr #controls{display:none}</style></head><body><div id="hud"><b>CEVAZ LA LIMPIA | AMERICAN LANDMARKS</b><p>Point and pull the trigger. Desktop: drag to look, click to interact. Keys 1–5: travel. H: clue. R: restart.</p><p id="status">Find the three plaques and talk to your partner.</p></div><div id="controls"><button id="vr" hidden>Enter VR</button><button id="restart">Restart</button></div><a-scene id="scene" background="color:#e8eef8" renderer="antialias:true; colorManagement:true" webxr="referenceSpaceType:local-floor; requiredFeatures:local-floor" xr-mode-ui="enabled:false"><a-entity light="type:ambient;intensity:1.2"></a-entity><a-entity light="type:directional;intensity:1.6" position="2 5 4"></a-entity><a-entity id="gallery"></a-entity><a-entity id="rig" position="0 0 4"><a-entity id="head" camera look-controls="magicWindowTrackingEnabled:false" position="0 1.65 0"></a-entity><a-entity laser-controls="hand:left" raycaster="objects:.hit;far:16;lineColor:#3080e3"></a-entity><a-entity laser-controls="hand:right" raycaster="objects:.hit;far:16;lineColor:#3080e3"></a-entity></a-entity><a-entity cursor="rayOrigin:mouse;fuse:false" raycaster="objects:.hit;far:16"></a-entity></a-scene><script>
-const $=id=>document.getElementById(id), scene=$('scene'),gallery=$('gallery'),rig=$('rig'),head=$('head'),N='#10059f',R='#d40032',B='#3080e3',W='#ffffff',stone='#d5dbe4', green='#639e8e';
-const clue='Torch first. Obelisk second. Seated statue last.';
-const audio=new Audio(window.MUSEUM_CLUE_AUDIO||'');let code='',opened=false,seen=new Set(),heard=false;
-const p=(x,y,z)=>[x,y,z].join(' ');
-function el(tag,attrs={},parent=gallery){let e=document.createElement(tag);for(let [k,v] of Object.entries(attrs))e.setAttribute(k,v);parent.appendChild(e);return e}
-function box(x,y,z,w,h,d,c,parent=gallery,rotation='0 0 0'){return el('a-box',{position:p(x,y,z),width:w,height:h,depth:d,color:c,rotation},parent)}
-function cyl(x,y,z,r,h,c,parent=gallery,top=r,rotation='0 0 0'){return el('a-cylinder',{position:p(x,y,z),radius:r,'radius-top':top,height:h,color:c,rotation,segmentsRadial:12},parent)}
-function sphere(x,y,z,r,c,parent=gallery,scale='1 1 1'){return el('a-sphere',{position:p(x,y,z),radius:r,color:c,scale,segmentsWidth:12,segmentsHeight:8},parent)}
-function panel(x,y,z,w,h,label,bg=N,parent=gallery,rotation='0 0 0'){
-let e=el('a-plane',{position:p(x,y,z),rotation,width:w,height:h,material:'shader:flat;color:'+bg},parent);
-let t=el('a-text',{value:label,align:'center',color:W,width:w*.95,wrapCount:Math.max(12,Math.floor(w*16)),position:'0 0 .012',baseline:'center'},e);
-e.label=t;return e}
-function set(e,s){e.label.setAttribute('value',s)}
-function hit(e,fn){e.classList.add('hit');e.addEventListener('click',fn);return e}
-function msg(s){$('status').textContent=s}
-const stops=[[0,4],[-4,-1.7],[0,-1.7],[4,-1.7],[0,2]];
-function go(i){let q=stops[i];if(!q)return;let h=scene.is('vr-mode')?head.object3D.position:{x:0,z:0};rig.setAttribute('position',p(q[0]-h.x,0,q[1]-h.z));}
-box(0,-.13,0,14,.25,12,'#cbd4e0');box(0,4.25,0,14,.15,12,'#f2f5fa');
-box(0,2.1,-6,14,4.2,.18,'#f1f4fa');box(-7,2.1,0,.18,4.2,12,'#f1f4fa');box(7,2.1,0,.18,4.2,12,'#f1f4fa');box(0,2.1,6,14,4.2,.18,'#f1f4fa');
-for(let z of [-5.86,5.86]){box(0,.16,z,14,.32,.12,N);box(0,3.98,z,14,.25,.12,N);box(0,3.72,z,14,.09,.12,R)}
-for(let x of [-6.86,6.86]){box(x,.16,0,.12,.32,12,N);box(x,3.98,0,.12,.25,12,N);box(x,3.72,0,.12,.09,12,R)}
-for(let x of [-2,2])box(x,.006,0,.045,.012,11.7,B);
-panel(0,3.54,-5.78,5.4,.65,'AMERICAN LANDMARKS | THE MISSING EXHIBIT');
-panel(0,2.94,-5.78,4.6,.36,'CEVAZ LA LIMPÍA • IMMERSIVE ENGLISH',R);
-const names=['START','LIBERTY','WASHINGTON','LINCOLN','ARCHIVE'];
-stops.forEach((q,i)=>hit(panel(q[0],.025,q[1],1.3,.8,(i+1)+' '+names[i],B,gallery,'-90 0 0'),()=>go(i)));
-const plaques=[];
-function exhibit(i,x,title,fact,symbol){box(x,.35,-4.5,2.65,.7,2.0,N);box(x,.73,-4.5,2.8,.09,2.1,R);panel(x,2.86,-5.75,3.6,.5,title);panel(x,2.38,-5.75,3.4,.38,fact,N);let plaque=panel(x,.85,-3.42,2.45,.52,'PLAQUE | Select to inspect');plaques.push(plaque);const reveal=()=>{seen.add(i);set(plaque,'PLAQUE | '+symbol);msg('Describe the '+symbol.toLowerCase()+' symbol to your partner.')};hit(plaque,reveal);return reveal}
-let lib=exhibit(0,-4.35,'STATUE OF LIBERTY','New York Harbor • Dedicated in 1886','CRESCENT');
-let L=el('a-entity',{position:'-4.35 .78 -4.5'});let lm=(e)=>hit(e,lib);
-lm(box(0,.18,0,.82,.36,.82,stone,L));lm(box(0,.46,0,.58,.25,.58,stone,L));lm(cyl(0,1.0,0,.33,.85,green,L,.22));lm(sphere(0,1.62,0,.19,green,L));lm(box(-.28,1.20,.09,.18,.58,.18,green,L,'0 0 -22'));lm(box(.28,1.62,0,.14,.84,.14,green,L,'0 0 -22'));lm(cyl(.44,2.07,0,.09,.28,'#ab8951',L));lm(sphere(.44,2.29,0,.12,'#f9b640',L,'0.65 1.6 .65'));lm(box(-.3,1.02,.23,.28,.38,.09,green,L,'0 0 -12'));for(let i=0;i<7;i++){let a=(i-3)*.42;lm(el('a-cone',{position:p(Math.sin(a)*.21,1.75+Math.cos(a)*.1,.02),radiusBottom:.045,radiusTop:0,height:.22,color:green,rotation:p(0,0,-a*57.3),segmentsRadial:5},L))}
-let wash=exhibit(1,0,'WASHINGTON MONUMENT','Washington, D.C. • Honors George Washington','TRIANGLE');
-let M=el('a-entity',{position:'0 .78 -4.5'});hit(box(0,.08,0,1.1,.16,1.1,stone,M),wash);hit(el('a-cylinder',{position:'0 1.08 0',radiusBottom:.38,radiusTop:.25,height:1.9,segmentsRadial:4,rotation:'0 45 0',color:stone},M),wash);hit(el('a-cone',{position:'0 2.18 0',radiusBottom:.25,radiusTop:0,height:.31,segmentsRadial:4,rotation:'0 45 0',color:stone},M),wash);
-let lin=exhibit(2,4.35,'LINCOLN MEMORIAL','Washington, D.C. • Dedicated in 1922','STAR');let F=el('a-entity',{position:'4.35 .78 -4.5'});let f=e=>hit(e,lin);f(box(0,.08,0,2.4,.16,1.55,stone,F));f(box(0,.19,0,2.22,.11,1.39,stone,F));f(box(0,.30,0,2.06,.11,1.25,stone,F));f(box(0,1.03,-.55,1.96,1.34,.14,stone,F));for(let x of [-.84,-.56,.56,.84])f(cyl(x,.97,.45,.09,1.26,stone,F));f(box(0,1.65,0,2.1,.16,1.3,stone,F));f(box(0,1.8,0,2.22,.15,1.45,stone,F));f(box(0,.6,-.15,.65,.4,.5,'#9faabd',F));f(box(0,1.02,-.19,.40,.49,.28,W,F));f(sphere(0,1.36,-.19,.16,W,F));for(let x of [-.14,.14]){f(box(x,.76,.02,.16,.16,.42,W,F));f(box(x,.53,.18,.16,.35,.15,W,F));f(box(x*1.65,.96,.01,.13,.14,.4,W,F))}
-panel(0,3.52,5.82,4.6,.60,'THE NATIONAL ARCHIVE',N,gallery,'0 180 0');
-panel(0,2.96,5.82,4.6,.40,'Inspect • Listen • Ask • Unlock',R,gallery,'0 180 0');
-const door=el('a-entity',{position:'0 0 5.73',rotation:'0 180 0'});box(0,1.38,0,1.95,2.76,.18,N,door);box(0,1.35,.11,1.65,2.48,.045,'#273591',door);panel(0,1.88,.145,1.5,.35,'ARCHIVE LOCKED',R,door);box(.69,1.16,.16,.08,.30,.06,'#b4c2d8',door);
-const win=panel(0,1.68,5.84,1.82,1.4,'MISSION COMPLETE!\nYou recovered the missing exhibit.',N,gallery,'0 180 0');win.setAttribute('visible',false);
-const kiosk=el('a-entity',{position:'-2.75 0 5.78',rotation:'0 180 0'});box(0,1.54,-.07,2.25,2.45,.15,N,kiosk);panel(0,2.62,.03,2.06,.34,'CURATOR AUDIO',R,kiosk);let play=panel(0,2.14,.04,2.05,.42,'PLAY CLUE',B,kiosk);let transcript=panel(0,1.65,.04,2.05,.36,'READ TRANSCRIPT',N,kiosk);let note=panel(0,1.05,.04,2.06,.65,'Listen and ask your partner.',N,kiosk);
-function listen(){heard=true;set(play,'REPLAY CLUE');set(note,'Listen carefully.');audio.pause();audio.currentTime=0;audio.play().catch(()=>set(note,clue));}
-hit(play,listen);hit(transcript,()=>{heard=true;set(note,clue)});audio.onended=()=>set(note,'Clue finished. Replay anytime.');
-const K=el('a-entity',{position:'2.75 0 5.78',rotation:'0 180 0'});box(0,1.5,-.08,1.8,2.7,.15,N,K);panel(0,2.65,.03,1.6,.34,'ARCHIVE KEYPAD',R,K);const display=panel(0,2.24,.04,1.55,.35,'_ _ _',N,K);const feedback=panel(0,.58,.04,1.65,.38,'Enter three digits.',N,K);
-function redraw(){set(display,[0,1,2].map(i=>code[i]||'_').join('  '))}
-function press(v){if(opened)return;if(v==='CLEAR'){code='';redraw();return}if(v==='ENTER'){if(code.length!==3){set(feedback,'Enter three digits.');return}if(code!=='286'){code='';redraw();set(feedback,'Incorrect. Try again.');return}if(seen.size!==3||!heard){set(feedback,'Inspect all plaques and hear the clue.');return}opened=true;set(feedback,'ACCESS GRANTED');win.setAttribute('visible',true);door.setAttribute('animation__open',{property:'position',to:'-2.08 0 5.73',dur:900,easing:'easeInOutQuad'});msg('Mission complete!');return}if(code.length<3){code+=v;redraw()}}
-['1','2','3','4','5','6','7','8','9','CLEAR','0','ENTER'].forEach((v,i)=>hit(panel((i%3-1)*.51,1.84-Math.floor(i/3)*.32,.05,.47,.28,v,v==='ENTER'?R:B,K),()=>press(v)));
-function reset(){opened=false;code='';seen.clear();heard=false;audio.pause();audio.currentTime=0;door.removeAttribute('animation__open');door.setAttribute('position','0 0 5.73');win.setAttribute('visible',false);plaques.forEach(e=>set(e,'PLAQUE | Select to inspect'));set(play,'PLAY CLUE');set(note,'Listen and ask your partner.');set(feedback,'Enter three digits.');redraw();go(0);msg('Game restarted.')}
-hit(panel(-4.8,1.4,5.82,1.55,.45,'RESTART',R,gallery,'0 180 0'),reset);
-panel(6.85,2,1.3,3.4,1.1,'YOUR MISSION\nExplore the three monuments. Inspect their plaques. Listen to the curator. Ask your partner for the code.',N,gallery,'0 -90 0');
-panel(-6.85,2,1.3,3.4,.85,'HISTORICAL MODELS\nStylized educational replicas. Puzzle symbols are fictional.',N,gallery,'0 90 0');
-$('restart').onclick=reset;$('vr').onclick=()=>scene.enterVR().catch(()=>msg('VR could not start. Reload in Meta Quest Browser.'));
-scene.addEventListener('enter-vr',()=>document.body.classList.add('vr'));scene.addEventListener('exit-vr',()=>document.body.classList.remove('vr'));
-if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{$('vr').hidden=!ok}).catch(()=>{});
-window.addEventListener('keydown',e=>{if(scene.is('vr-mode')||e.repeat)return;if(/[1-5]/.test(e.key)&&e.key.length===1)go(Number(e.key)-1);if(e.key.toLowerCase()==='h')listen();if(e.key.toLowerCase()==='r')reset()});
-</script></body></html>
+<!doctype html>
+<html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10059f"><meta name="description" content="A shared immersive English-learning museum and escape room for CEVAZ La Limpia.">
+<title>Heritage Quest | CEVAZ La Limpia</title>
+<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<style>
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#fffdf7;background:#18254a;--blue:#10059f;--red:#d40032;--sky:#3080e3;--gold:#d6b66e;--navy:#18254a}
+*{box-sizing:border-box}body{margin:0}button{font:600 14px system-ui;cursor:pointer;border:1px solid #ffffff45;border-radius:10px;padding:12px 16px;color:white;background:var(--blue);transition:background .15s;white-space:nowrap}button:hover,button:focus-visible{background:#304b9d;outline:2px solid var(--gold)}button.primary{background:var(--red)}button.primary:hover{background:#bf0d3d}button[hidden],#intro[hidden]{display:none!important}.hud{position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;z-index:10;width:min(360px,calc(100% - 24px));background:#18254aef;border:1px solid #d6b66e6b;border-left:5px solid #d40032;border-radius:14px;padding:15px 17px;box-shadow:0 10px 36px #0004;pointer-events:none}.eyebrow{font-size:10px;letter-spacing:.13em;color:#e8cf92;font-weight:800}h1,h2,p{margin:0}h1{font-size:21px;line-height:1.25;margin-top:5px}#network{color:#b5e6ff;font-size:12px;margin-top:8px}#progress{font-size:12px;margin:8px 0 3px;font-weight:bold}#digits{font-size:11px;line-height:1.4}#message{font-size:12px;color:#f1d99f;margin-top:9px;line-height:1.4}.controls{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:12px;right:12px;display:flex;gap:8px;z-index:11;flex-wrap:wrap}.overlay{position:fixed;inset:0;z-index:20;background:linear-gradient(135deg,#18254af5,#10059fe8);display:grid;place-items:center;overflow:auto;padding:24px}.intro-card{max-width:680px;width:100%;padding:clamp(24px,5vw,48px);border:1px solid #d6b66e66;border-top:6px solid var(--red);border-radius:18px;background:#18254a;box-shadow:0 20px 70px #0005}.intro-card h2{font-size:clamp(32px,6vw,55px);line-height:1.03;margin:16px 0;font-weight:800;letter-spacing:-.045em}.intro-card h2 span{color:var(--gold)}.intro-card p{font-size:16px;line-height:1.5;color:#dbe5fb;margin:12px 0}.intro-card .guide{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0}.guide div{padding:12px;background:#253662;border-radius:10px;font-size:12px;line-height:1.45}.guide b{display:block;color:var(--gold);font-size:13px;margin-bottom:5px}.actions{display:flex;gap:10px;flex-wrap:wrap}.actions button{font-size:16px;padding:15px 22px}.foot{margin-top:16px;font-size:11px;line-height:1.5;color:#a9bbdb}.foot a{color:#d5e5ff}body.in-vr .hud,body.in-vr .controls,body.in-vr .overlay{display:none!important}@media(max-width:500px){.intro-card .guide{grid-template-columns:1fr}.hud{width:calc(100% - 24px)}.controls button{padding:10px 12px;font-size:12px}}
+</style></head><body>
+<div class="hud"><div class="eyebrow">CEVAZ LA LIMPIA · AMERICAN SPACES</div><h1>Heritage Quest</h1><div id="network">Ready to join</div><div id="progress">0/3 digits</div><div id="digits">LIBERTY ? · WASHINGTON ? · LINCOLN ?</div><div id="message">Explore the galleries with your team.</div><small id="room" hidden></small></div>
+<div class="controls"><button id="vr" class="primary" hidden>Enter VR</button><button id="music">Music: on</button><button id="reconnect">Reconnect</button><button id="copy">Copy room link</button><button id="newroom">New room</button></div>
+<div class="overlay" id="intro"><div class="intro-card">
+<div class="eyebrow">CEVAZ LA LIMPIA · IMMERSIVE ENGLISH · V2</div><h2>American Landmarks<br><span>Heritage Quest</span></h2>
+<p>Three iconic monuments. Three hidden digits. One shared escape room. Explore American history, solve challenges, and unlock the National Archive with your team.</p>
+<div class="guide"><div><b>01 · EXPLORE</b>Point and pull the trigger to travel to floor markers and interact with exhibits.</div><div><b>02 · COLLECT</b>Restore a photograph, answer questions, and share each digit and dedication date.</div><div><b>03 · ESCAPE</b>Enter the digits in dedication-date order. Open the archive and collect your team trophy.</div></div>
+<div class="actions"><button id="start" class="primary">Start exploring</button><button id="vr2" hidden>Enter VR</button></div>
+<p class="foot">Desktop: drag to look, click to interact; keys 1–5 travel, M toggles music, W waves. Quest: use the controllers and blue floor markers. Use the same room link for up to six anonymous explorers. No microphone or accounts required. Network availability depends on your Wi-Fi.</p>
+<div class="foot"><a href="credits.html" target="_blank" rel="noopener">Historical sources and photo credits</a></div></div></div>
+<a-scene id="scene" embedded renderer="antialias:true; colorManagement:true; highRefreshRate:true; foveationLevel:1" background="color:#18254a" webxr="referenceSpaceType:local-floor; requiredFeatures:local-floor" xr-mode-ui="enabled:false" style="position:fixed;inset:0;width:100%;height:100%">
+<a-entity light="type:ambient;intensity:1.45;color:#fff4e6"></a-entity>
+<a-entity light="type:directional;intensity:1.15;color:#ffffff" position="-3 8 6"></a-entity>
+<a-entity light="type:directional;intensity:.65;color:#d5e7ff" position="4 5 -8"></a-entity>
+<a-entity id="world"></a-entity>
+<a-entity id="rig" position="0 0 4">
+<a-entity id="head" camera="near:0.05;far:80" look-controls="magicWindowTrackingEnabled:false;touchEnabled:true" position="0 1.65 0"></a-entity>
+<a-entity id="left" laser-controls="hand:left" raycaster="objects:.hit;far:30;lineColor:#83caff;lineOpacity:0.9;autoRefresh:true"></a-entity>
+<a-entity id="right" laser-controls="hand:right" raycaster="objects:.hit;far:30;lineColor:#83caff;lineOpacity:0.9;autoRefresh:true"></a-entity>
+</a-entity>
+<a-entity id="mouse" cursor="rayOrigin:mouse;fuse:false" raycaster="objects:.hit;far:40;autoRefresh:true"></a-entity>
+</a-scene>
+<script src="room-v2.js?v=2.0.1"></script><script src="heritage-v2.js?v=2.0.1"></script>
+<noscript>This interactive museum requires JavaScript.</noscript></body></html>
