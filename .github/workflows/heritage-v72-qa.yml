@@ -1,0 +1,54 @@
+name: Heritage Quest V7.2 acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/heritage-v72-qa.yml'
+      - 'american-landmarks/heritage-v7.2.js'
+      - 'american-landmarks/room-v7.2.js'
+      - 'american-landmarks/network-config.js'
+      - 'american-landmarks/reflector-v7.2.js'
+      - 'american-landmarks/v7.2.html'
+      - 'american-landmarks/qa-*-v72.cjs'
+      - 'american-landmarks/qa-v72.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: heritage-v72-qa
+  cancel-in-progress: true
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [qa-v72.cjs, qa-perf-v72.cjs, qa-network-v72.cjs, qa-relay-v72.cjs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --no-package-lock playwright-core@1.51.1
+      - name: Start isolated TURN relay for integration test
+        if: matrix.test == 'qa-relay-v72.cjs'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq coturn
+          IP=$(hostname -I | awk '{print $1}')
+          turnserver -n --listening-ip="$IP" --relay-ip="$IP" --listening-port=3479 --min-port=49160 --max-port=49259 --realm=heritage-ci --lt-cred-mech --user=hq-ci:ephemeral-ci-test-only --fingerprint --no-cli --no-tls --no-dtls --no-multicast-peers --pidfile=/tmp/heritage-turn.pid --log-file=stdout >/tmp/heritage-turn.log 2>&1 &
+          echo "HQ_TEST_TURN=turn:$IP:3479" >> "$GITHUB_ENV"
+          sleep 2
+          kill -0 $!
+      - name: Verify playable build
+        run: |
+          python3 -m http.server 8091 --bind 127.0.0.1 >/tmp/heritage-v72.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          node american-landmarks/${{ matrix.test }}
+      - name: Relay diagnostics on failure
+        if: failure() && matrix.test == 'qa-relay-v72.cjs'
+        run: tail -100 /tmp/heritage-turn.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: heritage-v72-${{ matrix.test }}
+          path: /tmp/heritage-v72-*.png
+          if-no-files-found: ignore
