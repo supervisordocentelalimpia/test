@@ -12,7 +12,7 @@ let staticBuild=false,batchReady=false;const staticParts=[],batchedMeshes=[],lay
 const perf={frames:0,sum:0,fps:0,calls:0,triangles:0,sourceMeshes:0,batches:0,quality:"auto",level:1,slow:0,fast:0};
 function staticPart(e){if(staticBuild)staticParts.push(e);return e}
 function layoutTag(g,w,h,value){g._layout={w,h};g._caption=value;layoutElements.push(g);return g}
-function layoutAudit(){const seen=new Map(),issues=[];for(const e of layoutElements){if(!e.isConnected||!isVisibleHit(e))continue;const list=seen.get(e.parentElement)||[];list.push(e);seen.set(e.parentElement,list)}
+function layoutAudit(){const seen=new Map(),issues=[];for(const e of layoutElements){if(!e.isConnected||!e._caption||!isVisibleHit(e))continue;const list=seen.get(e.parentElement)||[];list.push(e);seen.set(e.parentElement,list)}
  for(const list of seen.values())for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){const a=list[i],b=list[j],p=a.object3D.position,q=b.object3D.position,A=a._layout,B=b._layout;if(Math.abs(p.z-q.z)>.19||Math.abs(a.object3D.quaternion.dot(b.object3D.quaternion))<.999)continue;const x=(A.w+B.w)/2-Math.abs(p.x-q.x),y=(A.h+B.h)/2-Math.abs(p.y-q.y);if(x>.035&&y>.035)issues.push({a:a._caption||"panel",b:b._caption||"panel",overlap:[+x.toFixed(3),+y.toFixed(3)]})}return issues}
 function batchStatic(){if(batchReady)return;batchReady=true;if(qaMode&&new URLSearchParams(location.search).get("batch")==="0")return;
  world.object3D.updateWorldMatrix(true,true);const inv=new T.Matrix4().copy(world.object3D.matrixWorld).invert(),groups=new Map(),v=new T.Vector3(),n=new T.Vector3(),m=new T.Matrix4(),nm=new T.Matrix3();
@@ -509,7 +509,7 @@ function room(d,i){
  box(0,1.34,-.04,3.18,.10,.08,G,kiosk);
  const title=label(0,1.08,0,3.0,.36,"CHALLENGE "+(i+1)+"  |  "+(i===0?"PHOTO RESTORATION":i===1?"CIVIC KNOWLEDGE":"HISTORICAL VOICES"),kiosk,d.theme,W,34);
  const instruction=label(0,.66,.01,2.9,.43,"Select the CHALLENGE floor marker or press A.",kiosk,NAVY,W,31);
- const detail=label(0,.11,.02,2.88,.72,"Study the exhibit.\nListen to the clue.\nStart the challenge.",kiosk,NAVY,W,25);
+ const detail=label(0,.09,.02,2.88,.69,"Study the exhibit.\nListen to the clue.\nStart the challenge.",kiosk,NAVY,W,25);
  const start=button(0,-.48,.03,2.65,.43,"START CHALLENGE",()=>openChallenge(i),kiosk,R,24);
  const listen=button(-.74,-1.0,.04,1.30,.34,"PLAY CLUE",()=>narrate(d.clue,detail),kiosk,N,16);
  const back=button(.74,-1.0,.04,1.30,.34,"LOBBY",()=>travel(...plaza),kiosk,B,14);
@@ -1173,7 +1173,7 @@ const v3=()=>new T.Vector3(),q4=()=>new T.Quaternion();
 function readPos(e){const a=worldPos(e);return [a.x,a.y,a.z].map(x=>Math.round(x*100)/100)}
 function pose(){const pos=readPos(head),rot=head.object3D.getWorldQuaternion(q4()),euler=new T.Euler().setFromQuaternion(rot,"YXZ"),vr=scene.is("vr-mode");
  const fallback=(s)=>{const offset=new T.Vector3(s*.28,-.48,.08).applyAxisAngle(new T.Vector3(0,1,0),euler.y);return [pos[0]+offset.x,pos[1]+offset.y,pos[2]+offset.z]};
- return {h:pos,yaw:Math.round(euler.y*100)/100,pitch:Math.round(euler.x*100)/100,l:vr&&hasHand("left")&&handInputs.left.valid?handInputs.left.wrist.toArray():vr&&hasController("left")?readPos(left):fallback(-1),r:vr&&hasHand("right")&&handInputs.right.valid?handInputs.right.wrist.toArray():vr&&hasController("right")?readPos(right):fallback(1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
+ const bounded=(value,side)=>validVec(value)&&Math.hypot(value[0]-pos[0],value[1]-pos[1],value[2]-pos[2])<2.6?value:fallback(side);return {h:pos,yaw:Math.round(euler.y*100)/100,pitch:Math.round(euler.x*100)/100,l:bounded(vr&&hasHand("left")&&handInputs.left.valid?handInputs.left.wrist.toArray():vr&&hasController("left")?readPos(left):fallback(-1),-1),r:bounded(vr&&hasHand("right")&&handInputs.right.valid?handInputs.right.wrist.toArray():vr&&hasController("right")?readPos(right):fallback(1),1),mode:moveMode,phase:Math.round(movePhase*100)/100,vr:!!xrSession()}}
 function validVec(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&Math.abs(a[0])<=35&&a[1]>=-2&&a[1]<=6&&Math.abs(a[2])<=35}
 function validPose(o){return !!o&&validVec(o.h)&&validVec(o.l)&&validVec(o.r)&&Number.isFinite(o.yaw)&&Math.abs(o.yaw)<=7&&(o.pitch===undefined||Number.isFinite(o.pitch)&&Math.abs(o.pitch)<=2)&&(o.mode===undefined||[0,1,2].includes(o.mode))}
 function makeAvatar(n,initial){
@@ -1336,6 +1336,6 @@ progress();
 networkStatus("Joining room",0,0,"");
 function onWorldLoaded(){setTimeout(batchStatic,450);connectRoom()}if(scene.hasLoaded)onWorldLoaded();else scene.addEventListener("loaded",onWorldLoaded,{once:true});
 refreshGuide(true);
-$("quality").onchange=e=>{perf.quality=e.target.value;applyQuality(perf.quality==="light"?0:1)};
+$("quality").onchange=e=>{perf.quality=e.target.value;applyQuality(perf.quality==="light"?0:1)};$("hud-toggle").onclick=()=>{const hud=document.querySelector(".hud"),collapsed=hud.classList.toggle("collapsed");$("hud-toggle").textContent=collapsed?"Show guide":"Hide guide";$("hud-toggle").setAttribute("aria-expanded",String(!collapsed))};
 if(qaMode)window.HeritageQA={layoutAudit,performance:()=>({...perf,ready:batchReady,draws:scene.renderer?.info.render.calls||0}),trainingProgress,updateTraining,canWalk,mirror:()=>mirrorMesh,spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,desktopTrophy,updateTrophy,dropTrophy:()=>releaseTrophy(true),get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),trainingStep,localAvatarReady:!!localAvatar,logoReady:brandImage.getAttribute("data-logo-ready")==="true",timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
 })();
