@@ -29,7 +29,7 @@ function batchStatic(){if(batchReady)return;batchReady=true;if(qaMode&&new URLSe
 function applyQuality(level){if(perf.level===level)return;perf.level=level;try{scene.renderer?.xr?.setFoveation?.(level?.65:1)}catch(e){}if(mirrorMesh)mirrorMesh.userData.maxDistance=level?8:4.5}
 function samplePerformance(dt){if(document.hidden&&!xrSession()||!Number.isFinite(dt)||dt<=0||dt>1000)return;perf.frames++;perf.sum+=dt;if(perf.sum<2000)return;
  perf.fps=Math.round(perf.frames*1000/perf.sum);perf.calls=scene.renderer?.info.render.calls||0;perf.triangles=scene.renderer?.info.render.triangles||0;perf.frames=perf.sum=0;
- const e=$("performance-status");if(e)e.textContent=perf.fps+" FPS (sample) · "+perf.calls+" draws · "+(perf.quality==="auto"?(perf.level?"standard":"light"):perf.quality);
+ const e=$("performance-status");if(e)e.textContent=perf.fps+" FPS (sample) · "+perf.calls+" draws · "+(perf.quality==="auto"?(perf.level?"standard":"light"):perf.quality);if(at(-9,9,5))textPanel(frameLabel,perf.fps+" FPS | "+perf.calls+" DRAW CALLS");
  if(xrSession()&&perf.quality==="auto"){const target=xrSession().frameRate||72;perf.slow=perf.fps<target*.83?perf.slow+1:0;perf.fast=perf.fps>target*.98?perf.fast+1:0;if(perf.slow>=2)applyQuality(0);if(perf.fast>=5)applyQuality(1)}
 }
 let mask=0,unlocked=false,escaped=false,roomNet=null,slot=0,players=0,netMessage="Joining room...",waveUntil=0,code="",started=false;
@@ -165,7 +165,7 @@ function getBuffer(id,cue){
 }
 function prefetch(){
  if(!audioCtx)return;const v=narrators[narrator];if(!v||v.kind==="device")return;
- for(const cue of (v.kind==="neural"?Object.keys(voiceLines):legacyCues))getBuffer(v.id,cue).catch(()=>{});
+ for(const cue of ["test","liberty","washington","lincoln"])getBuffer(v.id,cue).catch(()=>{});
 }
 function stopNarration(){
  voiceRun++;narrationActive=false;if(activePanner){try{activePanner.disconnect()}catch(e){}activePanner=null}
@@ -380,7 +380,7 @@ box(0,0,-.12,2.56,2.50,.20,NAVY,brandStand);box(0,0,.002,2.33,2.31,.07,G,brandSt
 const brandCanvas=document.createElement("canvas");brandCanvas.width=1024;brandCanvas.height=1024;
 const brandCtx=brandCanvas.getContext("2d");brandCtx.fillStyle="#fffdf7";brandCtx.fillRect(0,0,1024,1024);
 const brandTex=new T.CanvasTexture(brandCanvas);brandTex.colorSpace=T.SRGBColorSpace;brandTex.minFilter=T.LinearFilter;
-const brandImage=imagePlane(0,0,.051,2.19,2.19,brandTex,brandStand);brandImage.id="cevaz-logo-full";
+const brandImage=layoutTag(imagePlane(0,0,.051,2.19,2.19,brandTex,brandStand),2.19,2.19,"CEVAZ logo");brandImage.id="cevaz-logo-full";
 const brandSource=new Image();brandSource.onload=()=>{const ratio=Math.min(940/brandSource.naturalWidth,940/brandSource.naturalHeight),w=brandSource.naturalWidth*ratio,h=brandSource.naturalHeight*ratio;brandCtx.fillStyle="#fffdf7";brandCtx.fillRect(0,0,1024,1024);brandCtx.drawImage(brandSource,(1024-w)/2,(1024-h)/2,w,h);brandTex.needsUpdate=true;brandImage.setAttribute("data-logo-ready","true")};brandSource.src="assets/cevaz-la-limpia.png";
 label(0,-1.43,.05,2.43,.35,"CEVAZ LA LIMPIA",brandStand,NAVY,W,16);
 const welcome=group(-5.60,2.0,16.88,world,"0 180 0");welcome.setAttribute("scale",".71 .71 .71");
@@ -444,7 +444,7 @@ function imagePlane(x,y,z,w,h,texture,par){
 }
 function photo(x,y,z,w,h,i,par){
  box(x,y,z-.045,w+.16,h+.16,.09,G,par);box(x,y,z-.005,w+.045,h+.045,.04,NAVY,par);
- imagePlane(x,y,z+.024,w,h,art[i].texture,par);
+ layoutTag(imagePlane(x,y,z+.024,w,h,art[i].texture,par),w,h,"historical photograph");
  let credit=label(x,y-h/2-.20,z+.06,w+.18,.25,art[i].loaded?data[i].credit:"Illustration fallback / loading photo",par,NAVY,W,35).label;photoPlanes.push({i,credit});
 }
 // Three separate gallery rooms, each connected to the lobby by a wide opening.
@@ -526,7 +526,7 @@ function room(d,i){
  box(0,0,-.075,1.40,1.94,.15,G,reward);
  plane(0,0,.012,1.30,1.84,NAVY,reward);
  const flagTitle=label(0,.71,.024,1.25,.24,"YOUR TEAM DIGIT",reward,N,W,18);
- const digit=fittedText(0,.09,.045,1.16,.83,"?",G,reward,2);
+ const digit=layoutTag(fittedText(0,.09,.045,1.16,.83,"?",G,reward,2),1.16,.83,"collectible digit");
  const year=label(0,-.52,.023,1.25,.28,"DEDICATED "+d.year,reward,NAVY,W,17);
  const rewardState=label(0,-.79,.025,1.24,.23,"LOCKED",reward,R,W,13);
  digitBoards.push({digit,rewardState,flagTitle});
@@ -554,7 +554,7 @@ label(0,1.00,.055,4.1,.25,"RESTORE THE PHOTOGRAPH",pg,NAVY,W,27);
 label(-1.31,.69,.06,1.45,.21,"Hold. Drag. Release.",pg,NAVY,W,18);
 const refH=1.33,refW=refH*data[0].ratio;
 box(-1.31,-.12,.02,refW+.09,refH+.09,.04,G,pg);
-imagePlane(-1.31,-.12,.06,refW,refH,art[0].texture,pg);
+layoutTag(imagePlane(-1.31,-.12,.06,refW,refH,art[0].texture,pg),refW,refH,"reference photograph");
 label(-1.31,-1.025,.055,1.32,.20,"REFERENCE",pg,NAVY,W,17);
 function cropTiles(){
  const c=art[0].canvas;
@@ -600,13 +600,14 @@ function releaseTile(controller,cancel=false){const g=grabState;if(!g||g.control
  const sameVersion=g.clock===revision.clock&&g.author===revision.author;let best=-1,dist=Infinity;tiles.forEach((t,i)=>{const d=Math.hypot(t.x-g.x,t.y-g.y);if(d<dist){best=i;dist=d}});
  if(!cancel&&sameVersion&&best>=0&&best!==g.from&&dist<.46){swapTiles(g.from,best);buzz(controller,.42,100)}else{renderTiles();if(!(mask&1))textPanel(badgePanels[0].feedback,"Hold. Drag. Release over a slot.")}if(roomNet)roomNet.broadcast()}
 // Washington: question from the exhibit's plaque and monument shape.
+const quizPanels=new Map();
 function quiz(i,question,answers,correct,explanation){
  const b=badgePanels[i],g=b.challenge;
  const title=label(0,.89,.055,3.95,.54,question,g,NAVY,W,29);const qBtns=[];
  answers.forEach((a,j)=>{const btn=button(0,.32-j*.44,.055,3.45,.36,a,()=>{
   if(j===correct){qBtns.forEach(v=>visible(v,false));visible(title,false);openSealChallenge();textPanel(b.feedback,"Correct. Restore the three gold seals.")}
   else{sfx("bad");textPanel(b.feedback,"Not quite. Read the exhibit plaque and try again.")}
- },g,j%2===0?N:B,28);answerPanels.push(btn);qBtns.push(btn)});
+ },g,j%2===0?N:B,28);answerPanels.push(btn);qBtns.push(btn)});quizPanels.set(i,[title,...qBtns]);
 }
 quiz(1,"Who does the Washington Monument honor?",["Thomas Jefferson","George Washington","Abraham Lincoln"],1,"George Washington, the first U.S. president.");
 const seals=group(0,0,.07,badgePanels[1].challenge),sealTargets=[];let sealStep=0;
@@ -615,7 +616,7 @@ label(0,.51,.02,3.9,.29,"Select the glowing seal: 1, 2, 3.",seals,NAVY,W,26);
 for(let i=0;i<3;i++){const g=group((i-1)*1.18,-.17,.025,seals);const base=cyl(0,0,0,.43,.12,N,g,.43,24,"90 0 0");
  const face=plane(0,0,.09,.67,.67,"#273591",g);const icon=fittedText(0,0,.13,.58,.58,String(i+1),G,g,2);
  click(face,()=>hitSeal(i));sealTargets.push({base,face,icon})}
-function openSealChallenge(){visible(seals,true);updateSeals()}
+function openSealChallenge(){for(const e of quizPanels.get(1)||[])visible(e,false);visible(seals,true);updateSeals()}
 function updateSeals(){sealTargets.forEach((t,i)=>t.face.setAttribute("material","color",i<sealStep?GREEN:i===sealStep?"#8b6017":N))}
 function hitSeal(i){if(mask&2)return;if(i!==sealStep){sfx("bad");textPanel(badgePanels[1].feedback,"Find the glowing seal.");return}sealStep++;updateSeals();sfx("good");bothBuzz(.32,90);if(sealStep===3)complete(1);else textPanel(badgePanels[1].feedback,"Seal "+sealStep+"/3 restored.")}
 visible(seals,false);
@@ -650,7 +651,7 @@ for(let s of [-1,1]){
 }
 const lockLabel=label(0,3.11,.20,2.60,.32,"COLLECT 3 DIGITS",doorframe,R,W,18);
 const k=group(-3.15,1.48,16.94,world,"0 180 0");box(0,0,-.08,2.50,2.78,.15,NAVY,k);label(0,1.24,.03,2.35,.24,"ARCHIVE KEYPAD",k,R,W,24);
-const display=label(0,.83,.035,2.25,.50,"_ _ _",k,N,G,5);
+const display=label(0,.91,.035,2.25,.40,"_ _ _",k,N,G,5);
 const keyNote=label(0,-1.18,.035,2.35,.47,"Order by dedication year: oldest to newest.",k,NAVY,W,26);
 const exitPad=pad(...exitSpot,"ESCAPE",GREEN,()=>unlocked);
 visible(exitPad,false);
@@ -780,7 +781,7 @@ const guideRoot=group(0,0,0,world);guideRoot.id="wrist-guide";guideRoot.setAttri
 const wristCanvas=document.createElement("canvas");wristCanvas.width=1024;wristCanvas.height=704;
 const wristTexture=new T.CanvasTexture(wristCanvas);wristTexture.colorSpace=T.SRGBColorSpace;wristTexture.minFilter=T.LinearFilter;wristTexture.generateMipmaps=false;
 box(0,.035,-.025,1.04,.76,.045,NAVY,guideRoot);
-imagePlane(0,.064,.011,1.02,.701,wristTexture,guideRoot);
+layoutTag(imagePlane(0,.064,.011,1.02,.701,wristTexture,guideRoot),1.02,.701,"wrist status display");
 const guideGo=button(-.255,-.367,.025,.48,.12,"NEXT",nextObjective,guideRoot,R,12);
 const guideReplay=button(.255,-.367,.025,.48,.12,"REPLAY",()=>playVoice(lastCue),guideRoot,N,12);
 const guideUIRef={g:guideRoot,go:guideGo,replay:guideReplay};guideUI=guideUIRef;
@@ -1064,8 +1065,9 @@ function updateMotion(time,dt){
  const moving=moveWorld(desired.x*speed*seconds,desired.z*speed*seconds,seconds);moveMode=moving?(run?2:1):0;
  if(moveMode){movePhase+=seconds*(run?8.5:5.0);if(time-stepClock>(run?340:540)){stepClock=time;if(!narrationActive)tone(run?105:84,.10,0,.020,"triangle")}}
 }
-const accessBoard=group(-9,1.62,9,world,"0 90 0");box(0,-.41,-.06,3.48,2.40,.13,NAVY,accessBoard);label(0,.56,.025,3.32,.36,"EXPLORER SETTINGS",accessBoard,R,W,22);
-const comfortBtn=button(0,.08,.04,3.25,.37,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
+const accessBoard=group(-9,1.68,9,world,"0 90 0");box(0,-.14,-.06,3.48,2.96,.13,NAVY,accessBoard);label(0,1.12,.025,3.32,.34,"EXPLORER SETTINGS",accessBoard,R,W,22);
+const qualityButton=button(0,.70,.04,3.14,.34,"GRAPHICS: ADAPTIVE",()=>{const modes=["auto","light","standard"];setQuality(modes[(modes.indexOf(perf.quality)+1)%modes.length])},accessBoard,N,20);
+const comfortBtn=button(0,.27,.04,3.25,.34,"WALK + TELEPORT",comfortToggle,accessBoard,N,20);
 function updateAdmission(){const ready=qaMode||(roomReady&&audioAuthorized);$("start").disabled=!ready;$("vr2").disabled=!ready;$("vr").disabled=!ready;$("permission-status").textContent=qaMode?"QA preview":audioAuthorized?"Audio and microphone authorized.":"Enable audio and microphone to join the experience."}
 async function authorizeAudio(){connectRoom();if(!roomNet&&!qaMode){$("permission-status").textContent="Connecting to room. Retry when ready.";return}const btn=$("enable-voice");btn.disabled=true;$("permission-status").textContent="Allow microphone access in your browser.";
  try{const audio=wakeAudio(),voice=roomNet?roomNet.enableVoice():Promise.resolve(true);const [ok,granted]=await Promise.all([audio,voice]);audioAuthorized=!!ok&&!!granted;updateAdmission();if(audioAuthorized){$("permission-status").textContent="Audio and microphone ready. Enter the world.";playVoice("test")}else $("permission-status").textContent="Permission or audio unavailable. Allow microphone access and retry."}catch(e){audioAuthorized=false;updateAdmission();$("permission-status").textContent="Audio permission failed. Retry."}finally{btn.disabled=false}}
@@ -1077,10 +1079,12 @@ function localVoiceStatus(message,enabled,muted,connections,hasMic){
 }
 function toggleVoice(){connectRoom();if(roomNet){roomNet.toggleMute();guideSignature=""}else info("Voice chat requires a connected room.")}
 function stopVoice(){roomNet?.disableVoice();if(!started){audioAuthorized=false;updateAdmission()}info("Voice chat off. Use MIC ON to reconnect.")}
-const voiceWorldBtn=button(-.80,-.39,.04,1.47,.38,"ENABLE VOICE",toggleVoice,accessBoard,R,16);voiceControls.push(voiceWorldBtn);
-const voiceOffBtn=button(.80,-.39,.04,1.47,.38,"VOICE OFF",stopVoice,accessBoard,N,16);
-const listenOnlyBtn=button(0,-.89,.04,3.14,.35,"LISTEN TO TEAM",()=>roomNet?.listen(),accessBoard,N,19);
-const gazeBtn=button(0,-1.32,.04,3.14,.35,"GAZE SELECT: OFF",()=>{gazeMode=!gazeMode;$("gaze-mode").checked=gazeMode;textPanel(gazeBtn,gazeMode?"GAZE SELECT: ON":"GAZE SELECT: OFF")},accessBoard,N,20);
+const voiceWorldBtn=button(-.80,-.16,.04,1.47,.34,"ENABLE VOICE",toggleVoice,accessBoard,R,16);voiceControls.push(voiceWorldBtn);
+const voiceOffBtn=button(.80,-.16,.04,1.47,.34,"VOICE OFF",stopVoice,accessBoard,N,16);
+const listenOnlyBtn=button(0,-.59,.04,3.14,.34,"LISTEN TO TEAM",()=>roomNet?.listen(),accessBoard,N,19);
+const gazeBtn=button(0,-1.02,.04,3.14,.34,"GAZE SELECT: OFF",()=>{gazeMode=!gazeMode;$("gaze-mode").checked=gazeMode;textPanel(gazeBtn,gazeMode?"GAZE SELECT: ON":"GAZE SELECT: OFF")},accessBoard,N,20);
+const frameLabel=label(0,-1.40,.04,3.14,.27,"FPS | Measuring…",accessBoard,NAVY,G,27);
+function setQuality(value){perf.quality=["auto","light","standard"].includes(value)?value:"auto";$("quality").value=perf.quality;applyQuality(perf.quality==="light"?0:1);textPanel(qualityButton,"GRAPHICS: "+(perf.quality==="auto"?"ADAPTIVE":perf.quality.toUpperCase()));}
 const wristMic=button(-.255,-.507,.025,.48,.12,"MIC ON",toggleVoice,guideRoot,N,12);voiceControls.push(wristMic);
 button(.255,-.507,.025,.48,.12,"VOICE OFF",stopVoice,guideRoot,R,12);
 const wristComfort=button(0,-.647,.025,1.00,.12,"WALK + TELEPORT",comfortToggle,guideRoot,N,16);
@@ -1156,9 +1160,9 @@ staticBuild=true;for(const side of [-1,1])for(const z of [-9,5,11]){const bench=
 // Live wayfinding map: update at 2 Hz, no camera render cost.
 staticBuild=false;const mapBoard=group(-4.7,1.74,7.8,world,"0 180 0");box(0,0,-.10,4.35,3.10,.22,NAVY,mapBoard);
 const mapCanvas=document.createElement("canvas");mapCanvas.width=1024;mapCanvas.height=760;const mapTex=new T.CanvasTexture(mapCanvas);mapTex.colorSpace=T.SRGBColorSpace;mapTex.minFilter=T.LinearFilter;
-imagePlane(0,.10,.035,4.13,2.80,mapTex,mapBoard);label(0,1.64,.035,4.20,.37,"HERITAGE PARK | LIVE MAP",mapBoard,R,W,26);
+layoutTag(imagePlane(0,.10,.035,4.13,2.80,mapTex,mapBoard),4.13,2.80,"live map graphic");label(0,1.76,.035,4.20,.37,"HERITAGE PARK | LIVE MAP",mapBoard,R,W,26);
 function updateWorldMap(){const c=mapCanvas.getContext("2d"),cx=512,cy=335,scale=9.05;c.fillStyle="#18254a";c.fillRect(0,0,1024,760);c.fillStyle="#e3d6bb";c.beginPath();c.arc(cx,cy,scale*31,0,Math.PI*2);c.fill();
- function pt(x,z){return [cx+x*scale,cy+z*scale]}function room(x,z,name,color){const [u,v]=pt(x,z);c.fillStyle=color;c.fillRect(u-75,v-25,150,50);c.fillStyle=W;c.font="bold 24px Arial";c.textAlign="center";c.textBaseline="middle";c.fillText(name,u,v)}
+ function pt(x,z){return [cx+x*scale,cy+z*scale]}function room(x,z,name,color){const [u,v]=pt(x,z);c.fillStyle=color;const w=name==="MIRROR"||name==="TRAINING"?128:150;c.fillRect(u-w/2,v-25,w,50);c.fillStyle=W;c.font="bold 22px Arial";c.textAlign="center";c.textBaseline="middle";c.fillText(name,u,v)}
  c.strokeStyle="#a49b88";c.lineWidth=30;c.beginPath();c.moveTo(cx-24*scale,cy);c.lineTo(cx+24*scale,cy);c.moveTo(cx,cy-24*scale);c.lineTo(cx,cy+25*scale);c.stroke();
  room(-19,0,"LIBERTY","#276a67");room(0,-19,"WASHINGTON","#273591");room(19,0,"LINCOLN","#a81739");room(0,23,"ARCHIVE",NAVY);room(-8,-6,"MIRROR","#426799");room(8,-6,"TRAINING","#146443");room(10,9,"CHIMES","#735522");
  c.fillStyle="#273591";c.font="bold 26px Arial";c.textAlign="center";c.fillText("PLAZA",cx,cy+58);
@@ -1260,7 +1264,7 @@ function formatTime(sec){return Math.floor(sec/60)+":"+String(sec%60).padStart(2
 function tick(time,dt){
  samplePerformance(dt);if(!started&&!qaMode)return;updateHands(time);updateMotion(time,dt);const alpha=1-Math.exp(-Math.min(dt||16,100)/100),cam=worldPos(head);
  wristUpdate(cam);dragTile();updateTrophy(dt);updateReward(time,cam);if(dropBtn.object3D.visible!==!!trophyHold)visible(dropBtn,!!trophyHold);
- if(localAvatar){const near=cam.distanceToSquared(new T.Vector3(-7.6,1.53,-6.05))<(perf.level?64:21);localAvatar.g.object3D.visible=near;if(near){localAvatar.target=pose();localAvatar.g.object3D.position.fromArray(localAvatar.target.h)}}
+ if(localAvatar){const near=cam.distanceToSquared(new T.Vector3(-7.6,1.53,-6.05))<(perf.level?64:21);if(near&&!localAvatar.g.object3D.visible)setReflectionLayer(localAvatar);localAvatar.g.object3D.visible=near;if(near){localAvatar.target=pose();localAvatar.g.object3D.position.fromArray(localAvatar.target.h)}}
  updateTraining(time,cam);
  const activeAvatars=[...avatarMap.values(),...(localAvatar?.g.object3D.visible?[localAvatar]:[])];for(const a of activeAvatars){
   const q=a.target,root=a.g.object3D,tar=new T.Vector3(...q.h);if(root.position.distanceToSquared(tar)>25)root.position.copy(tar);else root.position.lerp(tar,alpha);if(!a.local)a.name.object3D.lookAt(new T.Vector3(cam.x,root.position.y+.32,cam.z));if(a.glb){a.animationDt=(a.animationDt||0)+(dt||16);if(a.animationDt>=(root.position.distanceToSquared(cam)>100?80:perf.level?22:33)){animateAvatarGLB(a,a.animationDt);a.animationDt=0}continue}a.skull.object3D.rotation.y=q.yaw;a.body.object3D.rotation.y=q.yaw;
@@ -1300,7 +1304,7 @@ function enterImmersive(){
  if(enteringVR||xrSession()||(!qaMode&&(!roomReady||!audioAuthorized)))return;
  roomNet?.listen();
  if(!navigator.xr){$("xr-status").textContent="Immersive VR unavailable. Open in Meta Quest Browser over HTTPS.";return}
- enteringVR=true;$("xr-status").textContent="Starting immersive VR...";
+ enteringVR=true;$("xr-status").textContent="Starting immersive VR...";try{scene.renderer?.xr?.setFramebufferScaleFactor?.(perf.quality==="light"?.82:perf.quality==="standard"?1:.95)}catch(e){}
  wakeAudio();
  // The XR request is made in the original click handler, before networking or asynchronous work.
  try{Promise.resolve(scene.enterVR()).then(()=>{
@@ -1334,8 +1338,8 @@ badgePanels.forEach(b=>visible(b.challenge,false));
 nearControls.forEach(b=>{visible(b.start,false);const p=badgePanels[b.i];visible(p.detail,false);visible(p.listen,false);visible(p.back,false)});
 progress();
 networkStatus("Joining room",0,0,"");
-function onWorldLoaded(){setTimeout(batchStatic,450);connectRoom()}if(scene.hasLoaded)onWorldLoaded();else scene.addEventListener("loaded",onWorldLoaded,{once:true});
+function onWorldLoaded(){setTimeout(()=>{try{batchStatic()}catch(e){console.warn("Static optimization unavailable; scene fallback retained",e);batchReady=true}},450);connectRoom()}if(scene.hasLoaded)onWorldLoaded();else scene.addEventListener("loaded",onWorldLoaded,{once:true});
 refreshGuide(true);
-$("quality").onchange=e=>{perf.quality=e.target.value;applyQuality(perf.quality==="light"?0:1)};$("hud-toggle").onclick=()=>{const hud=document.querySelector(".hud"),collapsed=hud.classList.toggle("collapsed");$("hud-toggle").textContent=collapsed?"Show guide":"Hide guide";$("hud-toggle").setAttribute("aria-expanded",String(!collapsed))};
+$("quality").onchange=e=>setQuality(e.target.value);$("hud-toggle").onclick=()=>{const hud=document.querySelector(".hud"),collapsed=hud.classList.toggle("collapsed");$("hud-toggle").textContent=collapsed?"Show guide":"Hide guide";$("hud-toggle").setAttribute("aria-expanded",String(!collapsed))};
 if(qaMode)window.HeritageQA={layoutAudit,performance:()=>({...perf,ready:batchReady,draws:scene.renderer?.info.render.calls||0}),trainingProgress,updateTraining,canWalk,mirror:()=>mirrorMesh,spot,travelGallery,travel,nextObjective,guidePlan,openChallenge,chooseTile,swapTiles,key,acceptPuzzle,localPuzzle,validPuzzle,mergeMask,celebrate,moveWorld,snapTurn,hitSeal,openSealChallenge,phrase:(word)=>phraseSelect(word,phraseBtns[["HAVE","A DREAM","I"].indexOf(word)]),validTrophy,receiveTrophy,trophyPacket,desktopTrophy,updateTrophy,dropTrophy:()=>releaseTrophy(true),get state(){return {mask,unlocked,escaped,code,order:[...order],routeCount,wristVisible:guideRoot.object3D.visible,position:worldPos(head).toArray(),photos:art.map(x=>x.loaded),gallery:galleryIndex(worldPos(head)),trainingStep,localAvatarReady:!!localAvatar,logoReady:brandImage.getAttribute("data-logo-ready")==="true",timers:[...challengeClock],elapsed:[...challengeElapsed],sealStep,phraseOrder}}};
 })();
