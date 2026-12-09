@@ -1,5 +1,5 @@
 name: Heritage Quest entry-point compatibility
-# The legacy V7 scripts are archived. The active build is tested by heritage-v71-qa.yml.
+# The legacy V7 and V7.1 scripts are archived. The active build is tested by heritage-v72-qa.yml.
 on:
   push:
     branches: [main]
@@ -8,6 +8,7 @@ on:
       - 'american-landmarks/index.html'
       - 'american-landmarks/v7.html'
       - 'american-landmarks/v7.1.html'
+      - 'american-landmarks/v7.2.html'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,13 +20,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify all public entry points use the tested V7.1 build
+      - name: Verify all public entry points use the tested V7.2 build
         run: |
-          cmp american-landmarks/index.html american-landmarks/v7.1.html
-          cmp american-landmarks/v7.html american-landmarks/v7.1.html
-          grep -F 'room-v7.1.js?v=7.1.0' american-landmarks/index.html
-          grep -F 'heritage-v7.1.js?v=7.1.0' american-landmarks/index.html
-          node --check american-landmarks/room-v7.1.js
-          node --check american-landmarks/heritage-v7.1.js
+          cmp american-landmarks/index.html american-landmarks/v7.2.html
+          cmp american-landmarks/v7.1.html american-landmarks/v7.2.html
+          cmp american-landmarks/v7.html american-landmarks/v7.2.html
+          grep -F 'room-v7.2.js?v=7.2.0' american-landmarks/index.html
+          grep -F 'heritage-v7.2.js?v=7.2.0' american-landmarks/index.html
+          node --check american-landmarks/room-v7.2.js
+          node --check american-landmarks/heritage-v7.2.js
           node --check american-landmarks/network-config.js
           echo 'PASS: the main and legacy V7 URLs resolve to the identical active release.'

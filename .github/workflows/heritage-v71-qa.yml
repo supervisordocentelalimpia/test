@@ -1,15 +1,6 @@
 name: Heritage Quest V7.1 acceptance
+# Historical V7.1 build; run explicitly for rollback checks.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/heritage-v71-qa.yml'
-      - 'american-landmarks/heritage-v7.1.js'
-      - 'american-landmarks/room-v7.1.js'
-      - 'american-landmarks/network-config.js'
-      - 'american-landmarks/v7.1.html'
-      - 'american-landmarks/qa-*-v71.cjs'
-      - 'american-landmarks/qa-v71.cjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +32,7 @@ jobs:
         run: |
           python3 -m http.server 8091 --bind 127.0.0.1 >/tmp/heritage-v71.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
+          sed -i 's/v7\.1\.html/legacy-v7.1.html/g' american-landmarks/qa-v71.cjs american-landmarks/qa-network-v71.cjs
           node american-landmarks/${{ matrix.test }}
       - name: Relay diagnostics on failure
         if: failure() && matrix.test == 'qa-relay-v71.cjs'
