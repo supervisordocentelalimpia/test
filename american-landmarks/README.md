@@ -29,7 +29,7 @@ Use exactly the same link on each device; close older game tabs. On Quest, use M
 
 ## Release engineering
 
-- `v7.2.html` is the optimized candidate. The public entry pages should point to the same validated build. Older version files are retained for rollback and provenance.
+- `v7.2.html` is the optimized release. The public entry pages should point to the same validated build. Older version files are retained for rollback and provenance.
 - `heritage-v7.2.js`: scene, interactions, UI layout, measured rendering diagnostics, adaptive graphics.
 - `room-v7.2.js`: multiplayer and consent-based audio.
 - `reflector-v7.2.js`: licensed Three.js reflection implementation.
@@ -41,5 +41,7 @@ Use exactly the same link on each device; close older game tabs. On Quest, use M
 The current suite is `.github/workflows/heritage-v72-qa.yml`. It verifies full browser gameplay, selected WebRTC relay candidates for data and audio, six independent clients and the seventh-slot refusal, responsive viewports, panel/image layout and a five-view WebGL draw-call benchmark. Keep the actual relay test; do not turn failures into success with allow-failure.
 
 Locally: install Node.js and Google Chrome; run `npm install --no-save --no-package-lock playwright-core@1.51.1`, serve the repository root at `http://127.0.0.1:8091` using `python3 -m http.server 8091`, then run the relevant `node american-landmarks/qa-*-v72.cjs` scripts (or `qa-v72.cjs`). The relay test needs a controlled coturn endpoint in HQ_TEST_TURN; see workflow configuration. No production credentials are needed for QA.
+
+V7.2 passed [all four acceptance jobs](https://github.com/supervisordocentelalimpia/test/actions/runs/48195725840). In the final five-view benchmark, 412 static meshes were combined into 59 groups and aggregate draw calls fell from 889 to 508 (42.9%). These are software-WebGL measurements, not Quest FPS.
 
 **Physical acceptance remains essential:** test both Quest 3 and Quest 3S using the six actual devices, in the classroom network, for sustained frame time, voice and tracking. Chromium software rendering confirms functionality and relative draw calls, not headset FPS. Target at least the headset's selected refresh rate; avoid continuous locomotion if discomfort occurs.
